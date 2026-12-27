@@ -1,0 +1,9 @@
+name = "dawaya-wa-mawaidi"
+compatibility_date = "2026-12-27"
+pages_build_output_dir = "."
+
+# بعد إنشاء قاعدة D1 فعّل الربط وحط database_id الحقيقي:
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "dawaya-db"
+# database_id = "REPLACE_AFTER_CREATION"
