@@ -183,8 +183,8 @@ async function initGoogle(){
  const fallback=document.querySelector("#googleFallback");
  if(fallback)fallback.onclick=()=>toast("دخول Google هيشتغل بعد إضافة GOOGLE_CLIENT_ID في Cloudflare");
  try{
-  const cfg=await (await fetch("/api/auth/config")).json();
-  if(!cfg.googleClientId)return;
+  const cfg=await (await fetch("/api/auth/config").catch(()=>({json:async()=>({})}))).json().catch(()=>({}));
+  cfg.googleClientId=cfg.googleClientId||"1092523800802-2ccbs5cq9qandqcmr0t4tnn4tfcmtthn.apps.googleusercontent.com";
   if(!window.google?.accounts?.id){
    await new Promise((res,rej)=>{const sc=document.createElement("script");sc.src="https://accounts.google.com/gsi/client";sc.onload=res;sc.onerror=rej;document.head.append(sc)});
   }
