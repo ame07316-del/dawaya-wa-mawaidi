@@ -26,7 +26,7 @@ appts:[
 role:"elder"};
 let S;try{S=JSON.parse(localStorage.getItem("dawaya"))||structuredClone(seed)}catch{S=structuredClone(seed)}
 const save=()=>localStorage.setItem("dawaya",JSON.stringify(S));
-let view="home",editId=null,filter="اليوم",photo=null,stream=null,review=null;
+let view="home",googleUser=null,googleCredential=null,editId=null,filter="اليوم",photo=null,stream=null,review=null;
 const next=()=>S.meds.find(m=>!m.taken)||S.meds[0];
 function toast(t){document.querySelector(".toast")?.remove();const d=document.createElement("div");d.className="toast";d.textContent=t;document.body.append(d);setTimeout(()=>d.remove(),3200)}
 function speak(t){try{const u=new SpeechSynthesisUtterance(t);u.lang="ar-EG";u.rate=.9;speechSynthesis.cancel();speechSynthesis.speak(u)}catch{}}
@@ -82,12 +82,13 @@ ${list.map((m,i)=>`<div class="two"><label>الدواء<input name="n${i}" value
 <p class="note">اتأكد من الروشتة الأصلية أو اسأل الصيدلي قبل الحفظ.</p>
 <button class="btn big">حفظ الأدوية والمواعيد</button>
 <button type="button" class="btn ghost" data-go="camera">إعادة التصوير</button></form></article></section>`}
-function vRoles(){const r=[["elder","user","الحاج الكبير","أبسط واجهة وأكبر خط وزر أخدته"],
-["son","chart","الابن المتابع","يشوف التزام والده ويبعت تذكير"],
-["admin","bell","المدير","كل المرضى والمتابعين والتقارير"]];
-return `<section class="view">${head("دوايا ومواعيدي","اختيار نوع الحساب","")}
+function vRoles(){const r=[["elder","user","أنا الحاج الكبير","هشوف دوائي الجاي بخط كبير وزر واحد «أخدته»"],
+["son","chart","أنا الابن المتابع","هطمن على التزام والدي وأبعتله تذكير"],
+["admin","bell","أنا المدير","هتابع المرضى والمتابعين والتقارير"]];
+return `<section class="view">${head("خطوة واحدة بس","إنت مين؟","")}<p class="sub">اختار اللي يناسبك، وهنفتحلك الواجهة المناسبة على طول.${googleUser?` أهلًا ${esc(googleUser.name||"بيك")}، حساب Google جاهز.`:""}</p>
 <div class="roles">${r.map(x=>`<article class="card role">${ic(x[1])}<h2>${x[2]}</h2><p class="mut">${x[3]}</p>
-<button class="btn" data-role="${x[0]}">دخول</button></article>`).join("")}</div></section>`}
+<button class="btn" data-role="${x[0]}">ابدأ كده</button></article>`).join("")}</div>
+<div class="google-row"><div id="googleBtn" class="google-btn"><button class="btn white google-small" id="googleFallback" type="button"><span class="gmark">G</span> الدخول بحساب Google</button></div></div></section>`}
 function vSon(){const n=next();return `<section class="view">${head("متابعة والدي","لوحة الابن",`<button class="btn ghost" data-go="analytics">${ic("chart")} التحليلات</button>`)}
 <div class="grid"><article class="card"><span class="pill">نسبة الالتزام 93%</span>
 <div class="medname">الجرعة القادمة</div><p class="mut">${esc(n.name)} · ${esc(n.time)}</p>
@@ -121,8 +122,8 @@ function vAlarm(){const n=next();return `<section class="view alarm"><div class=
 const views={home:vHome,elder:vElder,meds:vMeds,add:vAdd,appts:vAppts,camera:vCamera,reading:vReading,review:vReview,roles:vRoles,son:vSon,admin:vAdmin,analytics:vAnalytics,alarm:vAlarm};
 const navItems=[["home","home","الرئيسية"],["meds","pill","أدويتي"],["appts","cal","مواعيدي"],["roles","user","حسابي"]];
 function render(){stopCam();app.innerHTML=views[view]();
-nav.innerHTML=navItems.map(x=>`<button data-go="${x[0]}" class="${view===x[0]||(x[0]==="home"&&view==="elder")?"on":""}">${ic(x[1])}<span>${x[2]}</span></button>`).join("");
-bind();window.scrollTo({top:0,behavior:"smooth"})}
+nav.style.display=view==="roles"?"none":"grid";nav.innerHTML=navItems.map(x=>`<button data-go="${x[0]}" class="${view===x[0]||(x[0]==="home"&&view==="elder")?"on":""}">${ic(x[1])}<span>${x[2]}</span></button>`).join("");
+bind();initGoogle();window.scrollTo({top:0,behavior:"smooth"})}
 function go(v){view=v;location.hash=v;render()}
 function stopCam(){stream?.getTracks().forEach(t=>t.stop());stream=null}
 async function shoot(){const f=$("#frame");
@@ -141,7 +142,8 @@ document.querySelectorAll("[data-go]").forEach(b=>b.onclick=()=>{editId=null;go(
 document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{editId=+b.dataset.edit;go("add")});
 document.querySelectorAll("[data-filter]").forEach(b=>b.onclick=()=>{filter=b.dataset.filter;render()});
 document.querySelectorAll("[data-delappt]").forEach(b=>b.onclick=()=>{S.appts=S.appts.filter(a=>a.id!=b.dataset.delappt);save();render();toast("اتحذف الموعد")});
-document.querySelectorAll("[data-role]").forEach(b=>b.onclick=()=>{S.role=b.dataset.role;save();
+document.querySelectorAll("[data-role]").forEach(b=>b.onclick=async()=>{S.role=b.dataset.role;save();
+if(googleCredential){try{await fetch("/api/auth/google",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({credential:googleCredential,role:S.role})})}catch{}}
 go(S.role==="son"?"son":S.role==="admin"?"admin":"elder")});
 document.querySelectorAll("[data-act]").forEach(b=>b.onclick=()=>{const a=b.dataset.act,n=next();
 if(a==="taken"||a==="alarmtaken"){n.taken=true;n.qty=Math.max(0,n.qty-1);save();toast("تمام، اتسجلت الجرعة");go(a==="alarmtaken"?"home":view)}
@@ -174,3 +176,26 @@ addEventListener("hashchange",()=>{const h=location.hash.slice(1);if(views[h]&&h
 const h0=location.hash.slice(1);if(views[h0])view=h0;
 render();
 if("serviceWorker"in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js").catch(()=>{});
+
+async function initGoogle(){
+ const box=document.querySelector("#googleBtn");if(!box)return;
+ if(!location.protocol.startsWith("http")){const f=document.querySelector("#googleFallback");if(f)f.onclick=()=>toast("دخول Google هيشتغل بعد إضافة GOOGLE_CLIENT_ID في Cloudflare");return}
+ const fallback=document.querySelector("#googleFallback");
+ if(fallback)fallback.onclick=()=>toast("دخول Google هيشتغل بعد إضافة GOOGLE_CLIENT_ID في Cloudflare");
+ try{
+  const cfg=await (await fetch("/api/auth/config")).json();
+  if(!cfg.googleClientId)return;
+  if(!window.google?.accounts?.id){
+   await new Promise((res,rej)=>{const sc=document.createElement("script");sc.src="https://accounts.google.com/gsi/client";sc.onload=res;sc.onerror=rej;document.head.append(sc)});
+  }
+  google.accounts.id.initialize({client_id:cfg.googleClientId,callback:async r=>{
+   googleCredential=r.credential;
+   try{
+    const res=await fetch("/api/auth/google",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({credential:r.credential,role:S.role||"elder"})});
+    const j=await res.json();if(!res.ok)throw Error(j.error);
+    googleUser=j.user;toast("تمام، دخلت بحساب Google");go("roles");
+   }catch{toast("تعذر تسجيل الدخول بـGoogle، جرّب تاني")}
+  }});
+  box.innerHTML="";google.accounts.id.renderButton(box,{type:"standard",theme:"outline",size:"medium",text:"signin_with",shape:"pill",width:260,locale:"ar"});
+ }catch{}
+}

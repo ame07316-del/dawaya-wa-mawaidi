@@ -2,13 +2,16 @@ name = "dawaya-wa-mawaidi"
 compatibility_date = "2026-12-27"
 pages_build_output_dir = "."
 
-[[d1_databases]]
-binding = "DB"
-database_name = "dawaya-db"
-database_id = "0b79bcbd-bc9a-4c6f-be84-e8e22077c74c"
+# بعد إنشاء قاعدة D1 فعّل الربط وحط database_id الحقيقي:
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "dawaya-db"
+# database_id = "REPLACE_AFTER_CREATION"
 
+[vars]
+# ضع OAuth Client ID الحقيقي هنا أو في Cloudflare Dashboard. ده معرف عام مش سر.
+GOOGLE_CLIENT_ID = ""
 
-
-
-
-
+# الأسرار في Cloudflare Secrets فقط، مش هنا:
+# GEMINI_API_KEY
+# SESSION_SECRET

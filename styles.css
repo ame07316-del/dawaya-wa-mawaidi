@@ -65,3 +65,6 @@ textarea{min-height:84px;resize:vertical}
 .note{background:#fff7ed;border:1px solid #fed7aa;color:#7c2d12;border-radius:16px;padding:14px 18px}
 @media(max-width:760px){body{font-size:18px}#app{padding:20px 14px}.grid,.roles,.two{grid-template-columns:1fr}.head{grid-template-columns:1fr auto}.head h1{order:-1;grid-column:1/-1}.head .side{font-size:16px}.kpis{grid-template-columns:1fr}.card{padding:22px}.frame .in{min-height:280px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.google-row{display:grid;justify-items:center;margin-top:22px}.google-btn{min-height:40px;display:grid;place-items:center}.btn.google-small{min-height:44px;padding:9px 18px;font-size:17px;border-radius:999px}
+.gmark{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;background:#fff;border:1px solid var(--line);color:#4285f4;font-weight:700}

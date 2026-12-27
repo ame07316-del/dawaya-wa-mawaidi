@@ -12,6 +12,13 @@
 4. ضع `GEMINI_API_KEY` في Cloudflare Secrets فقط. من غيره يعمل الموقع محليًا وتظهر شاشة المراجعة ببيانات قابلة للتعديل دون ادعاء قراءة حقيقية.
 5. ابدأ على نطاق `pages.dev` المجاني.
 
+## تسجيل Google
+1. في Google Cloud Console أنشئ مشروعًا ثم OAuth Client ID من نوع Web application.
+2. في Authorized JavaScript origins أضف دومين Cloudflare الفعلي مثل `https://dawaya-wa-mawaidi.pages.dev` ودومين Vercel الفعلي بعد نشره، و`http://localhost:8788` للتجربة المحلية إن لزم.
+3. ضع Client ID في `GOOGLE_CLIENT_ID` داخل `wrangler.toml` أو Cloudflare Dashboard. هو معرف عام وليس سرًا، ولا تضع Client Secret في الكود.
+4. ضع `SESSION_SECRET` و`GEMINI_API_KEY` في Cloudflare Secrets فقط.
+5. زر Google الصغير موجود داخل شاشة اختيار نوع الحساب، واختيار النوع من غير Google يفضل متاحًا للحكام من غير حساب أو كلمة سر.
+
 ## ملاحظات
 - البيانات الحالية محلية في المتصفح.
 - قراءة الروشتة لا تحفظ أي دواء قبل مراجعة المستخدم وتأكيده.
