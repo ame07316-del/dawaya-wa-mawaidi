@@ -1,5 +1,14 @@
 // قراءة الروشتة على Vercel: المفتاح GEMINI_API_KEY من Environment Variables فقط، ولا يوصل للمتصفح أبدًا.
 const MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"];
+// أسماء بديلة شائعة — عشان لو المفتاح اتسمى بأي اسم منهم الخدمة تشتغل.
+const KEY_NAMES = ["GEMINI_API_KEY", "GOOGLE_AI_API_KEY", "GOOGLE_API_KEY", "GEMINI_KEY"];
+const readKey = () => {
+  for (const name of KEY_NAMES) {
+    const value = String(process.env[name] || "").trim();
+    if (value) return { name, value };
+  }
+  return { name: "", value: "" };
+};
 const MAX_DATA_URL = 4_000_000; // 4MB تقريبًا — أقل من حد Vercel لجسم الطلب
 
 const PROMPT = [
@@ -43,13 +52,19 @@ function parseJson(text) {
 
 export default async function handler(req, res) {
   cors(res);
-  if (req.method === "GET") return res.status(200).json({ ok: true, configured: Boolean(process.env.GEMINI_API_KEY) });
+  if (req.method === "GET") {
+    const key = readKey();
+    return res.status(200).json({ ok: true, configured: Boolean(key.value), env: key.name, platform: "vercel", looked: KEY_NAMES });
+  }
   if (req.method !== "POST") return res.status(405).json({ error: "method" });
 
-  const apiKey = process.env.GEMINI_API_KEY;
+  const key = readKey();
+  const apiKey = key.value;
   if (!apiKey) {
     return res.status(503).json({
-      error: "خدمة قراءة الروشتة مش مفعّلة: GEMINI_API_KEY ناقص في Environment Variables على Vercel."
+      error: "خدمة قراءة الروشتة مش مفعّلة: مفيش مفتاح Gemini في Environment Variables على Vercel.",
+      looked: KEY_NAMES,
+      platform: "vercel"
     });
   }
 
