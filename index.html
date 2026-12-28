@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0e7a55">
+<meta name="theme-color" content="#f8f8f5">
 <meta name="description" content="دوايا ومواعيدي — تطبيق عربي يذكّر كبار السن بالأدوية والمواعيد، ويصوّر الروشتة ويراجعها قبل الحفظ.">
 <title>دوايا ومواعيدي</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -11,20 +11,15 @@
 <link rel="apple-touch-icon" href="icon.svg">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<header class="topbar">
-  <a class="brand" href="#home" aria-label="دوايا ومواعيدي — الرئيسية">
-    <img class="logo" src="icon.svg" alt="">
-    <span>دوايا ومواعيدي</span>
-  </a>
-</header>
+<header class="topbar" id="topbar" aria-label="شريط التنقل العلوي"></header>
 <main id="app" aria-live="polite"></main>
 <nav id="nav" aria-label="التنقل الرئيسي"></nav>
 <input id="file" type="file" accept="image/*" capture="environment" hidden>
-<noscript><p style="padding:90px 24px;text-align:center;font-family:system-ui;color:#063b2c">هذا التطبيق يحتاج تشغيل جافا سكريبت للعمل.</p></noscript>
+<noscript><p style="padding:90px 24px;text-align:center;font-family:system-ui;color:#191918">هذا التطبيق يحتاج تشغيل جافا سكريبت للعمل.</p></noscript>
 <script src="app.js"></script>
 </body>
 </html>

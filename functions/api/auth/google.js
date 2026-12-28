@@ -28,7 +28,7 @@ export async function onRequestPost({request,env}){
  if(!env.DB)return Response.json({error:"قاعدة D1 غير مربوطة"},{status:503});
  try{
   const {credential,role="elder"}=await request.json();
-  if(!["elder","son","admin"].includes(role))return Response.json({error:"نوع حساب غير صحيح"},{status:400});
+  if(!["elder","son"].includes(role))return Response.json({error:"نوع حساب غير صحيح"},{status:400});
   const p=await verify(credential,env.GOOGLE_CLIENT_ID);
   if(p.email&&p.email_verified!==true)return Response.json({error:"بريد Google غير مؤكد"},{status:401});
   await ensure(env.DB);

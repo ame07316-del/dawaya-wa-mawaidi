@@ -4,7 +4,7 @@ export default async function handler(req, res) {
   try {
     const { credential, role = "elder" } = req.body || {};
     if (!credential) return res.status(400).json({ error: "credential" });
-    if (!["elder", "son", "admin"].includes(role)) return res.status(400).json({ error: "نوع حساب غير صحيح" });
+    if (!["elder", "son"].includes(role)) return res.status(400).json({ error: "نوع حساب غير صحيح" });
 
     const r = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(credential));
     const j = await r.json();
