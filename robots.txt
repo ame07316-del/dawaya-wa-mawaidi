@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://dawaya-wa-mawaidi.vercel.app/sitemap.xml
