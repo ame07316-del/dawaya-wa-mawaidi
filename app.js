@@ -317,6 +317,34 @@ function reminderBanner() {
   if (!reminder) return "";
   return `<div class="reminder-banner" role="alert"><div class="reminder-icon">${ic("bell")}</div><div><strong>تذكير بوقت الدواء</strong><p>${esc(reminder.name)} — ${esc(reminder.time)}</p></div><button class="btn primary small" data-act="reminder-taken">✓ أخدته</button><button class="text-link" data-act="dismiss-reminder">تذكير تاني بعدين</button></div>`;
 }
+
+// ===== نموذج اختيار الوقت الجاهز (flatpickr) =====
+// بنستخدمه بدل <input type="time> اللي بيفتح تطبيق الساعة في التلفون وبيحصل تداخل.
+function initTimePickers() {
+  if (!window.flatpickr) return;
+  document.querySelectorAll(".fp-time").forEach(input => {
+    if (flatpickr.getInstance(input)) return;
+    flatpickr(input, {
+      noCalendar: true,
+      enableTime: true,
+      time_24hr: true,
+      allowInput: false,
+      locale: "ar",
+      defaultDate: String(input.value || "").trim() || undefined,
+      onChange: dateStr => {
+        const i = +input.dataset.idx;
+        if (doseTimes[i]) doseTimes[i].time = String(dateStr).slice(0, 5);
+      }
+    });
+  });
+}
+function destroyTimePickers() {
+  if (!window.flatpickr) return;
+  document.querySelectorAll(".fp-time").forEach(input => {
+    const inst = flatpickr.getInstance(input);
+    if (inst) inst.destroy();
+  });
+}
 function badge(text, tone = "blue") { return `<span class="badge ${tone}">${text}</span>`; }
 function hero(title, description, actions = "", extra = "") {
   return `<div class="split-copy"><h1 class="hero-title">${title}</h1><p class="hero-desc">${description}</p>${actions ? `<div class="actions">${actions}</div>` : ""}${extra}</div>`;
@@ -525,7 +553,7 @@ function medForm(m = {}) {
       <div class="times-head"><label>مواعيد الجرعة</label><button type="button" class="text-link" data-act="add-time">+ ضيف ميعاد تاني</button></div>
       <div class="time-rows">${doseTimes.map((d, i) => `
         <div class="time-row" data-idx="${i}">
-          <label class="time-label">الميعاد<input type="time" name="time${i}" value="${esc(d.time)}"></label>
+          <label class="time-label">الميعاد<input type="text" class="fp-time" data-idx="${i}" name="time${i}" value="${esc(d.time)}" readonly aria-label="اختر ميعاد الجرعة" placeholder="09:00"></label>
           <div class="period-toggle" role="group" aria-label="فترة الجرعة">${PERIOD_OPTIONS.map(p => `<button type="button" data-period-idx="${i}" data-period="${p}" class="${d.period === p ? "on" : ""}">${p}</button>`).join("")}</div>
           <button type="button" class="del-time" data-act="del-time" data-idx="${i}" aria-label="حذف الميعاد" title="حذف الميعاد" ${doseTimes.length > 1 ? "" : "disabled"}>${ic("trash")}</button>
         </div>`).join("")}</div>
@@ -925,6 +953,7 @@ function renderNav() {
 }
 function render() {
   if (view !== "camera") stopCam();
+  destroyTimePickers(); // هدم الـ picker القديم قبل إعادة بناء الواجهة عشان مايبقاش فيه نماذج فضية
   renderHeader();
   app.innerHTML = demoBanner() + reminderBanner() + contextBar() + views[view]() + flowControls();
   renderNav();
@@ -1212,6 +1241,7 @@ function bind() {
   document.querySelectorAll('[data-act="add-time"]').forEach(b => b.onclick = () => { doseTimes.push({ ...emptyDose }); render(); });
   document.querySelectorAll('[data-act="del-time"]').forEach(b => b.onclick = () => { doseTimes.splice(+b.dataset.idx, 1); render(); });
   document.querySelectorAll("[data-period-idx]").forEach(b => b.onclick = () => { const i = +b.dataset.periodIdx; doseTimes[i] = { ...doseTimes[i], period: b.dataset.period }; render(); });
+  initTimePickers();
   const rf = $("#reviewEditForm");
   if (rf) rf.onsubmit = e => {
     e.preventDefault();

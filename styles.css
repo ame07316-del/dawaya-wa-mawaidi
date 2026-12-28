@@ -261,6 +261,20 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,#8
 .reminder-banner p{margin:2px 0 0;font-size:13px;color:var(--muted)}
 .reminder-banner .btn{margin-inline-start:auto;white-space:nowrap}
 
+/* ===== نموذج اختيار الوقت (flatpickr) ===== */
+.fp-time{cursor:pointer}
+.fp-time::-webkit-calendar-picker-indicator{display:none}
+.flatpickr-calendar{direction:rtl;font-family:inherit}
+.flatpickr-time{height:auto;gap:8px;padding:10px}
+.flatpickr-time .numInput{width:56px;height:48px;font-size:22px;font-weight:700;border-radius:14px;text-align:center}
+.flatpickr-time .numInput:focus{box-shadow:none}
+.flatpickr-time-separator{font-size:22px;font-weight:800;padding:0 3px}
+.flatpickr-time .arrow{cursor:pointer;width:36px;height:48px;border-radius:12px}
+.flatpickr-time .arrow:hover{background:#f1efea}
+.flatpickr-time .amPM{font-size:13px;padding:5px 10px;border-radius:10px}
+.flatpickr-calendar.fp_open{z-index:2000}
+.flatpickr-calendar .flatpickr-time .numInput.cur{color:var(--ink)}
+
 /* ===== المواعيد ===== */
 .appt-card{display:flex;align-items:center;gap:16px;padding:18px 20px;min-height:120px;border-radius:24px;box-shadow:var(--shadow-soft)}
 .date-tile{width:66px;height:70px;border-radius:18px;background:var(--peach);display:grid;place-items:center;text-align:center;flex:none;padding:6px}
