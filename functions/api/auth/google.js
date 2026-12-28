@@ -15,10 +15,13 @@ async function sign(value,secret){
  const sig=await crypto.subtle.sign("HMAC",key,new TextEncoder().encode(value));
  return btoa(String.fromCharCode(...new Uint8Array(sig))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
 }
+let ensured=false;
 async function ensure(db){
+ if(ensured)return;
  for(const sql of ["ALTER TABLE users ADD COLUMN google_sub TEXT","ALTER TABLE users ADD COLUMN email TEXT","ALTER TABLE users ADD COLUMN picture TEXT","CREATE UNIQUE INDEX IF NOT EXISTS users_google_sub ON users(google_sub)"]){
   try{await db.prepare(sql).run()}catch{}
  }
+ ensured=true;
 }
 export async function onRequestPost({request,env}){
  if(!env.GOOGLE_CLIENT_ID)return Response.json({error:"GOOGLE_CLIENT_ID غير مضبوط"},{status:503});
@@ -35,7 +38,7 @@ export async function onRequestPost({request,env}){
    .bind(id,p.name||p.email||"مستخدم Google",role,p.sub,p.email||null,p.picture||null).run();
   const headers={"content-type":"application/json"};
   if(env.SESSION_SECRET){
-   const payload=btoa(JSON.stringify({id,role,exp:Date.now()+2592000000})).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+   const payload=btoa(JSON.stringify({sub:id,exp:Date.now()+2592000000})).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
    headers["set-cookie"]=`dawaya_session=${payload}.${await sign(payload,env.SESSION_SECRET)}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=2592000`;
   }
   return new Response(JSON.stringify({user:{id,name:p.name||"",email:p.email||"",picture:p.picture||"",role}}),{headers});
