@@ -854,7 +854,7 @@ async function readPhoto() {
     });
     let j = {};
     try { j = await r.json(); } catch { /* non-JSON response */ }
-    if (r.ok && Array.isArray(j.medications) && j.medications.length) list = j.medications;
+    if (r.ok && Array.isArray(j.medications) && j.medications.length) list = j.medications;     else if (typeof j.error === "string" && j.error.trim()) { failure = j.error.trim() + (j.code ? " (" + j.code + ")" : ""); if (r.status === 503) readErrorHint = keySetupHint(); }
     else if (r.status === 503) { failure = "خدمة قراءة الروشتة مش مفعّلة على الخادم (مفتاح Gemini مش واصل للسيرفر اللي شغال عليه الموقع)."; readErrorHint = keySetupHint(); }
     else if (r.status === 400) failure = "الصورة كبيرة أوي أو مش مقروءة. جرّب صورة أقرب وأوضح.";
     else if (r.status === 401 || r.status === 403) failure = "خدمة القراءة رافضة الطلب. جرّب تاني بعد شوية.";
@@ -864,7 +864,7 @@ async function readPhoto() {
   }
   readLoading = false;
   if (!list) {
-    readError = failure;
+    review = null; reviewEdit = null; readError = failure;
     go("camera");
     toast("مش قادرين نقرا الروشتة — جرّب صورة تانية");
     return;
