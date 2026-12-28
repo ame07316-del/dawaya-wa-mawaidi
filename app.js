@@ -320,30 +320,41 @@ function reminderBanner() {
 
 // ===== نموذج اختيار الوقت الجاهز (flatpickr) =====
 // بنستخدمه بدل <input type="time> اللي بيفتح تطبيق الساعة في التلفون وبيحصل تداخل.
+// الإدخال نوع text (فلا picker أصلي)، وflatpickr بيعززه — واللي يكتب الوقت يدويًا بيتحفّظ كمان.
+// بنحفظ النماذج في Map (الـ build الجايّ مش بيعرض flatpickr.getInstance).
+const timePickerInstances = new Map();
 function initTimePickers() {
   if (!window.flatpickr) return;
   document.querySelectorAll(".fp-time").forEach(input => {
-    if (flatpickr.getInstance(input)) return;
-    flatpickr(input, {
-      noCalendar: true,
-      enableTime: true,
-      time_24hr: true,
-      allowInput: false,
-      locale: "ar",
-      defaultDate: String(input.value || "").trim() || undefined,
-      onChange: dateStr => {
-        const i = +input.dataset.idx;
-        if (doseTimes[i]) doseTimes[i].time = String(dateStr).slice(0, 5);
-      }
+    if (timePickerInstances.has(input)) return;
+    try {
+      const inst = flatpickr(input, {
+        noCalendar: true,
+        enableTime: true,
+        time_24hr: true,
+        allowInput: true,
+        locale: "ar",
+        defaultDate: String(input.value || "").trim() || undefined,
+        onChange: dateStr => {
+          const i = +input.dataset.idx;
+          if (doseTimes[i]) doseTimes[i].time = String(dateStr).slice(0, 5);
+        }
+      });
+      timePickerInstances.set(input, inst);
+    } catch {
+      // لو flatpickr تعطل، الإدخال لسه قابل للكتابة (type text) فالمستخدم يقدر يكتب الوقت بنفسه.
+    }
+    input.addEventListener("input", () => {
+      const i = +input.dataset.idx;
+      if (doseTimes[i]) doseTimes[i].time = String(input.value || "").slice(0, 5);
     });
   });
 }
 function destroyTimePickers() {
-  if (!window.flatpickr) return;
-  document.querySelectorAll(".fp-time").forEach(input => {
-    const inst = flatpickr.getInstance(input);
-    if (inst) inst.destroy();
+  timePickerInstances.forEach(inst => {
+    try { inst.destroy(); } catch { /* تجاهل أخطاء الهدم */ }
   });
+  timePickerInstances.clear();
 }
 function badge(text, tone = "blue") { return `<span class="badge ${tone}">${text}</span>`; }
 function hero(title, description, actions = "", extra = "") {
@@ -553,7 +564,7 @@ function medForm(m = {}) {
       <div class="times-head"><label>مواعيد الجرعة</label><button type="button" class="text-link" data-act="add-time">+ ضيف ميعاد تاني</button></div>
       <div class="time-rows">${doseTimes.map((d, i) => `
         <div class="time-row" data-idx="${i}">
-          <label class="time-label">الميعاد<input type="text" class="fp-time" data-idx="${i}" name="time${i}" value="${esc(d.time)}" readonly aria-label="اختر ميعاد الجرعة" placeholder="09:00"></label>
+          <label class="time-label">الميعاد<input type="text" class="fp-time" data-idx="${i}" name="time${i}" value="${esc(d.time)}" aria-label="اختر ميعاد الجرعة" placeholder="09:00"></label>
           <div class="period-toggle" role="group" aria-label="فترة الجرعة">${PERIOD_OPTIONS.map(p => `<button type="button" data-period-idx="${i}" data-period="${p}" class="${d.period === p ? "on" : ""}">${p}</button>`).join("")}</div>
           <button type="button" class="del-time" data-act="del-time" data-idx="${i}" aria-label="حذف الميعاد" title="حذف الميعاد" ${doseTimes.length > 1 ? "" : "disabled"}>${ic("trash")}</button>
         </div>`).join("")}</div>
@@ -1222,7 +1233,14 @@ function bind() {
     const dose = String(d.get("dose") || "").trim();
     if (!name) { toast("اكتب اسم الدواء"); return; }
     if (!dose) { toast("اكتب الجرعة"); return; }
-    const times = doseTimes.filter(x => String(x.time || "").trim()).map((x, i) => ({ id: `${Date.now()}-t${i}`, time: String(x.time).slice(0, 5), period: x.period }));
+    // بنقرأ المواعيد من الـ inputs نفسها (يعمل مع اختيار flatpickr والكتابة اليدوية).
+    const times = [];
+    for (let i = 0; i < 12; i++) {
+      const inp = mf.querySelector(`input[name="time${i}"]`);
+      if (!inp) break;
+      const v = String(inp.value || "").trim();
+      if (v) times.push({ id: `${Date.now()}-t${i}`, time: v.slice(0, 5), period: doseTimes[i]?.period || "صباحًا" });
+    }
     if (!times.length) { toast("اختار ميعاد واحد للدواء عشان يوصله التنبيه"); return; }
     const wasEditing = editId !== null;
     const m = { id: editId || Date.now(), name, dose, times, repeat: d.get("repeat") || "كل يوم", alert: d.get("alert") || "تنبيه صوتي", qty: +d.get("qty") || 0, takenTimes: {} };
