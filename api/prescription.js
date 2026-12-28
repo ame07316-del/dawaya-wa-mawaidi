@@ -1,6 +1,6 @@
 // وسيط قراءة الروشتة على Vercel: المفتاح من متغيرات البيئة فقط، ولا يوضع في كود المتصفح.
 // أخطاء Gemini تُصنّف بأكواد آمنة فقط، دون نص المزود الخام أو أي جزء من المفتاح.
-const MODELS = ["gemini-2.5-flash-lite", "gemini-2.5-flash"];
+const MODELS = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"];
 const PROMPT = "اقرأ الروشتة واستخرج الأدوية فقط. أعد JSON فقط بالشكل {\"medications\":[{\"name\":\"\",\"dose\":\"\",\"time\":\"\",\"qty\":30}]}. لا تخمن كلمة غير واضحة واكتبها كما تراها مع علامة استفهام.";
 
 function key() {
