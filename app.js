@@ -23,6 +23,7 @@ const I = {
   half: '<circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/>',
   heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/>',
   alert: '<path d="M12 3 2.5 20h19z"/><path d="M12 9v5M12 17.5v.1"/>',
+  lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   arrow: '<path d="M19 12H5M11 18l-6-6 6-6"/>'
 };
 const ic = (name, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[name] || I.user}</svg>`;
@@ -55,7 +56,7 @@ S.weekly = Array.isArray(S.weekly) && S.weekly.length === 7 ? S.weekly : clone(s
 if (!["elder", "son"].includes(S.role)) S.role = "elder";
 
 const save = () => localStorage.setItem("dawaya", JSON.stringify(S));
-let view = "roles";
+let view = "login";
 let googleUser = null;
 let googleCredential = null;
 let editId = null;
@@ -66,6 +67,15 @@ let review = null;
 let reviewEdit = null;
 let googleInit = false;
 let googleCfg = null;
+let googleSessionChecked = false;
+let adminAuthenticated = false;
+let adminData = null;
+let adminLoading = false;
+let adminSessionChecked = false;
+let adminCheckStarted = false;
+let adminError = "";
+let deleteLoading = false;
+let deleteError = "";
 
 const emptyMed = { id: 0, name: "مفيش أدوية محفوظة", dose: "ضيف دواء للبدء", time: "—", timeShort: "—", qty: 0, taken: false };
 const next = () => S.meds.find(m => !m.taken) || S.meds[0] || emptyMed;
@@ -139,21 +149,35 @@ function vElder() {
 }
 function vHome() { return S.role === "son" ? vSon() : vElder(); }
 
+function vLogin() {
+  return `<section class="view login-view">
+    <div class="login-card card">
+      <div class="login-brand-mark">${ic("heart")}</div>
+      <span class="eyebrow">أهلًا بيك في دوايا ومواعيدي</span>
+      <h1>ابدأ بتسجيل الدخول</h1>
+      <p>سجّل بحساب Google عشان نحدد حسابك ونحميه، ونقدر نرجعه أو نحذفه بأمان.</p>
+      <div class="google-row login-google-row"><div id="googleBtn" class="google-btn"><button class="btn secondary google-small" id="googleFallback" type="button"><span class="gmark">G</span> الدخول بحساب Google</button></div></div>
+      <p class="login-note">${ic("lock")} دخولك أمن، ومش هنشارك بياناتك.</p>
+    </div>
+    <div class="login-steps" aria-label="خطوات البداية"><span>1 تسجيل الدخول</span><span>2 اختيار الواجهة</span><span>3 خطواتك</span></div>
+  </section>`;
+}
+
 function vRoles() {
   const roles = [
     { id: "elder", icon: "half", title: "الحاج الكبير", desc: "هتشوف جرعتك الجاية، تسمع اسمها، وتأكد إنها اتاخدت.", label: "ادخل كواجهة الحاج" },
     { id: "son", icon: "heart", title: "الابن المتابع", desc: "هتشوف التزام والدك، وتبعثله تذكير.", label: "ادخل كواجهة الابن" }
   ];
+  const canChoose = Boolean(googleUser);
   return `<section class="view roles-view">
-    <div class="roles-heading"><span class="eyebrow">خطوة واحدة بس</span><h1>ابدأ الآن</h1><p>اختار الواجهة اللي هتبقى داخله، وهنودّيك لها مباشرة.</p></div>
+    <div class="roles-heading"><span class="eyebrow">الخطوة الثانية</span><h1>ابدأ الآن</h1><p>اختار الواجهة اللي هتبقى داخله، وهنمشي معاك خطوة خطوة.</p></div>
     <div class="roles">${roles.map(x => `<article class="card role-card ${x.id}">
       <div class="role-icon ${x.id === "son" ? "blue" : "peach"}">${ic(x.icon)}</div>
       <h2>${x.title}</h2><p>${x.desc}</p>
-      <button class="btn ${S.role === x.id ? "primary" : "secondary"}" data-role="${x.id}">${x.label}</button>
+      <button class="btn ${S.role === x.id ? "primary" : "secondary"}" data-role="${x.id}" ${canChoose ? "" : "disabled"}>${x.label}</button>
     </article>`).join("")}</div>
-    <p class="roles-help">بعد اختيارك، هتفتح الواجهة مباشرة. وتقدر تبدّلها من «تبديل الواجهة».</p>
-    <div class="google-row"><div id="googleBtn" class="google-btn"><button class="btn secondary google-small" id="googleFallback" type="button"><span class="gmark">G</span> الدخول بحساب Google</button></div></div>
-    ${googleUser ? `<p class="google-note">أهلًا ${esc(googleUser.name || "بيك")}، حساب Google جاهز.</p>` : ""}
+    <p class="roles-help">بعد اختيارك، هتفتح الرئيسية وتكمّل من أزرار التالي.</p>
+    ${googleUser ? `<p class="google-note">أهلًا ${esc(googleUser.name || "بيك")}، حساب Google جاهز.</p>` : `<div class="roles-login-note"><button class="btn secondary" data-go="login">سجّل الدخول بـ Google أولًا</button></div>`}
   </section>`;
 }
 
@@ -274,10 +298,176 @@ function chart() {
     ${w.values.map((n, i) => `<circle cx="${x(i)}" cy="${y(n)}" r="7" class="chart-point"/><text x="${x(i)}" y="${y(n) - 17}" text-anchor="middle" class="chart-value">${n}%</text><text x="${x(i)}" y="${H - 18}" text-anchor="middle" class="chart-day">${days[i]}</text>`).join("")}
   </svg><p class="chart-caption">السبت ← الجمعة</p>`;
 }
+async function adminRequest(method = "GET", body) {
+  const options = { method, credentials: "same-origin", headers: { "Cache-Control": "no-cache" } };
+  if (body) {
+    options.headers["Content-Type"] = "application/json";
+    options.body = JSON.stringify(body);
+  }
+  const response = await fetch("/api/admin", options);
+  let data = {};
+  try { data = await response.json(); } catch { /* the status below handles non-JSON responses */ }
+  if (!response.ok) {
+    const error = new Error(data.error || "تعذر الاتصال بالخادم");
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+async function checkAdminSession() {
+  if (adminSessionChecked || adminCheckStarted || adminAuthenticated) return;
+  adminCheckStarted = true;
+  adminLoading = true;
+  adminError = "";
+  render();
+  try {
+    adminData = await adminRequest();
+    adminAuthenticated = true;
+  } catch (error) {
+    adminAuthenticated = false;
+    // A missing session simply shows the login form; configuration/network errors are shown too.
+    if (error.status !== 401) adminError = error.message;
+  } finally {
+    adminLoading = false;
+    adminSessionChecked = true;
+    adminCheckStarted = false;
+    render();
+  }
+}
+
+async function adminLogin(token) {
+  if (adminLoading) return;
+  if (!token) { adminError = "اكتب رمز الأدمن الأول"; render(); return; }
+  adminLoading = true;
+  adminError = "";
+  render();
+  try {
+    adminData = await adminRequest("POST", { token });
+    adminAuthenticated = true;
+    adminSessionChecked = true;
+  } catch (error) {
+    adminAuthenticated = false;
+    adminError = error.message;
+  } finally {
+    adminLoading = false;
+    render();
+  }
+}
+
+async function adminLogout() {
+  try {
+    await adminRequest("DELETE");
+  } catch {
+    toast("تعذر تأكيد الخروج من الخادم، حاول مرة تانية");
+    return;
+  }
+  adminAuthenticated = false;
+  adminData = null;
+  adminSessionChecked = true;
+  adminCheckStarted = false;
+  adminError = "";
+  go("analytics");
+  toast("تم خروج الأدمن");
+}
+
+function vAdmin() {
+  if (adminLoading && !adminAuthenticated) {
+    return `<section class="view admin-view"><div class="card admin-login"><div class="admin-lock">${ic("lock")}</div><h1>جاري التحقق…</h1><p class="muted" role="status">بنأكد دخول الأدمن على الخادم.</p></div></section>`;
+  }
+  if (!adminAuthenticated) {
+    return `<section class="view admin-view"><div class="card admin-login">
+      <div class="admin-lock">${ic("lock")}</div><span class="eyebrow">دخول خاص</span>
+      <h1>لوحة الأدمن</h1><p class="muted">ادخل رمز الأدمن عشان تفتح الواجهة الخاصة.</p>
+      <form id="adminLoginForm" class="admin-form">
+        <label for="admin-token">رمز الأدمن</label>
+        <input id="admin-token" name="token" type="password" dir="ltr" autocomplete="current-password" required placeholder="رمز الأدمن" />
+        ${adminError ? `<p class="form-error" role="alert">${esc(adminError)}</p>` : ""}
+        <button class="btn primary" type="submit">دخول</button>
+      </form>
+      <button class="text-link admin-back" data-go="analytics">رجوع للتحليلات</button>
+    </div></section>`;
+  }
+  const w = weekly();
+  return `<section class="view admin-view">
+    <div class="admin-heading"><div><span class="eyebrow">دخول خاص</span><h1>لوحة الأدمن</h1><p class="hero-desc">واجهة خاصة، بعيدة عن اختيار الواجهات العادية.</p></div><button class="btn ghost small" data-act="admin-logout">خروج</button></div>
+    <div class="admin-grid">
+      <article class="card admin-overview"><div class="admin-overview-icon">${ic("chart")}</div><h2>ملخص هذا الجهاز</h2><p class="muted">ملخص الالتزام والمواعيد المحفوظة في المتصفح الحالي.</p>
+        <div class="admin-kpis"><div><strong>${w.avg}%</strong><span>متوسط الأسبوع</span></div><div><strong>${S.meds.length}</strong><span>أدوية</span></div><div><strong>${S.appts.length}</strong><span>مواعيد</span></div></div>
+        <button class="btn secondary" data-go="analytics">فتح التحليلات</button>
+      </article>
+      <article class="card admin-note"><div class="admin-lock small">${ic("lock")}</div><h2>دخول مؤمّن</h2><p class="muted">تم التحقق من رمز الأدمن على الخادم. الجلسة الخاصة بهذا المتصفح سارية لمدة 8 ساعات.</p><button class="text-link" data-go="roles">الرجوع لاختيار الواجهة</button></article>
+    </div>
+  </section>`;
+}
+
+function vAccount() {
+  const canDelete = Boolean(googleUser);
+  return `<section class="view account-view">
+    <div class="account-heading"><div class="account-avatar">${ic("user")}</div><div><span class="eyebrow">الخطوة الأخيرة</span><h1>حسابك</h1><p class="hero-desc">راجع بياناتك، أو احذف حسابك نهائيًا إذا اخترت ذلك.</p></div></div>
+    <div class="account-grid">
+      <article class="card account-summary"><div class="account-summary-icon">${ic("check")}</div><h2>ملخص بياناتك</h2><p class="muted">${esc(googleUser?.name || "حساب Google")}</p><div class="admin-kpis"><div><strong>${S.meds.length}</strong><span>أدوية</span></div><div><strong>${S.appts.length}</strong><span>مواعيد</span></div><div><strong>${weekly().avg}%</strong><span>الالتزام</span></div></div><p class="account-note">البيانات دي محفوظة حاليًا في المتصفح الحالي.</p></article>
+      <article class="card danger-zone"><div class="danger-zone-icon">${ic("trash")}</div><span class="eyebrow">منطقة حساسة</span><h2>حذف الحساب نهائيًا</h2><p>هيتم مسح حسابك من دوايا والبيانات المرتبطة به من الداتابيس. <strong>مش هينفع ترجع بعد الحذف.</strong> حساب Google نفسه مش هيتشال.</p><ul class="delete-list"><li>الأدوية والمواعيد</li><li>التزام الجرعات والتنبيهات</li><li>روابط الحسابات</li></ul><button class="btn delete-account-btn" data-act="delete-account" ${canDelete ? "" : "disabled"}>${ic("trash")} حذف الحساب نهائيًا</button>${canDelete ? "" : `<button class="text-link" data-go="login">سجّل الدخول بـ Google تاني عشان الحذف</button>`}</article>
+    </div>
+  </section>`;
+}
+
+function vDeleteConfirm() {
+  if (deleteLoading) {
+    return `<section class="view delete-confirm-view"><div class="card delete-confirm-card"><div class="delete-warning-icon">${ic("lock")}</div><h1>بنحذف الحساب…</h1><p class="muted" role="status">بنأكد الحذف على الخادم. سيّب الصفحة مفتوحة لحظة.</p></div></section>`;
+  }
+  if (!googleUser) {
+    return `<section class="view delete-confirm-view"><div class="card delete-confirm-card"><div class="delete-warning-icon">${ic("lock")}</div><h1>سجّل الدخول أولًا</h1><p class="muted">لأمان حسابك، نحتاج التحقق من Google مرة تانية قبل الحذف.</p><button class="btn primary" data-go="login">سجّل الدخول بـ Google</button><button class="text-link" data-go="account">رجوع للحساب</button></div></section>`;
+  }
+  return `<section class="view delete-confirm-view"><div class="card delete-confirm-card">
+    <div class="delete-warning-icon">${ic("alert")}</div><span class="eyebrow">تأكيد أخير</span><h1>متأكد إنك عايز تحذف حسابك؟</h1>
+    <p class="delete-confirm-lead">الحذف نهائي ومش هينفع نرجع البيانات بعديه.</p>
+    <div class="delete-warning-list"><span>${ic("trash")} بيانات حسابك في دوايا</span><span>${ic("pill")} الأدوية والمواعيد</span><span>${ic("chart")} الالتزام والتنبيهات والروابط</span></div>
+    <form id="deleteAccountForm" class="delete-confirm-form">
+      <label for="deleteConfirmation">اكتب <strong>حذف</strong> عشان تؤكد</label>
+      <input id="deleteConfirmation" name="confirmation" type="text" dir="rtl" autocomplete="off" required placeholder="حذف" />
+      ${deleteError ? `<p class="form-error" role="alert">${esc(deleteError)}</p>` : ""}
+      <button class="btn delete-account-btn" type="submit" disabled>${ic("trash")} حذف الحساب نهائيًا</button>
+    </form>
+    <button class="text-link" data-go="account">إلغاء والرجوع للحساب</button>
+  </div></section>`;
+}
+
+async function deleteAccount(confirmation) {
+  if (confirmation !== "حذف") { deleteError = "اكتب «حذف» بالضبط عشان تؤكد"; render(); return; }
+  if (!googleUser) { toast("سجّل الدخول بـ Google مرة تانية قبل الحذف"); go("login"); return; }
+  deleteLoading = true;
+  deleteError = "";
+  render();
+  try {
+    const response = await fetch("/api/account/delete", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ credential: googleCredential || "", confirmation }) });
+    let data = {};
+    try { data = await response.json(); } catch { /* handled by the status below */ }
+    if (!response.ok) throw new Error(data.error || "تعذر حذف الحساب من الخادم");
+    localStorage.removeItem("dawaya");
+    S = { ...clone(seed), meds: [], appts: [], weekly: Array(7).fill(100), role: "elder" };
+    save();
+    googleUser = null;
+    googleCredential = null;
+    googleInit = false;
+    googleSessionChecked = true;
+    review = null;
+    photo = null;
+    editId = null;
+    deleteLoading = false;
+    go("login");
+    toast("تم حذف الحساب والبيانات نهائيًا");
+  } catch (error) {
+    deleteLoading = false;
+    deleteError = error.message;
+    render();
+  }
+}
+
 function vAnalytics() {
   const w = weekly();
   const copy = hero("الالتزام الأسبوع<br> باين على طول.", "نسبة الالتزام 93%. جرعة واحدة فايت يوم الثلاثاء، وباقي الأسبوع منتظم.", `<button class="btn primary" data-act="summary">${ic("bell")} ابعت ملخص للابن</button><button class="btn secondary" data-go="${S.role === "son" ? "son" : "home"}">رجوع ${S.role === "son" ? "لوحة الابن" : "الرئيسية"}</button>`, `<div class="hero-badges">${badge("20 جرعة تمت", "blue")}${badge("جرعة واحدة فايت", "peach")}</div>`);
-  return split(copy, `<article class="card chart-card"><h2>الالتزام من السبت للجمعة</h2>${chart()}</article>`, "analytics-view");
+  return split(copy, `<article class="card chart-card"><h2>الالتزام من السبت للجمعة</h2>${chart()}<button class="admin-entry" data-go="admin" aria-label="دخول الأدمن" title="دخول الأدمن">${ic("lock")}<span>دخول الأدمن</span></button></article>`, "analytics-view");
 }
 
 function vAlarm() {
@@ -285,9 +475,10 @@ function vAlarm() {
   return `<section class="view alarm-view"><div class="alarm-symbol">${ic("half")}</div><h1>ميعاد الدواء</h1><article class="card alarm-card"><h2 class="med-title">${esc(m.name)}</h2><p class="med-dose">${esc(m.dose)}</p><strong class="alarm-time">${esc(m.time)}</strong></article><div class="actions"><button class="btn secondary" data-act="voice">${ic("vol")} اسمع اسم الدواء</button><button class="btn primary" data-act="alarmtaken">أخذت الدواء الآن ✓</button></div></section>`;
 }
 
-const views = { intro: vIntro, home: vHome, elder: vElder, roles: vRoles, meds: vMeds, add: vAdd, appts: vAppts, camera: vCamera, reading: vReading, review: vReview, son: vSon, analytics: vAnalytics, alarm: vAlarm };
-const titles = { roles: "ابدأ الآن", home: "الرئيسية", elder: "الرئيسية", son: "لوحة الابن", meds: "أدويتي", add: "إضافة دواء", appts: "مواعيدي", camera: "تصوير الروشتة", reading: "قراءة الروشتة", review: "مراجعة الأدوية", analytics: "التحليلات", alarm: "تنبيه الجرعة" };
+const views = { login: vLogin, intro: vIntro, home: vHome, elder: vElder, roles: vRoles, meds: vMeds, add: vAdd, appts: vAppts, camera: vCamera, reading: vReading, review: vReview, son: vSon, admin: vAdmin, analytics: vAnalytics, account: vAccount, deleteConfirm: vDeleteConfirm, alarm: vAlarm };
+const titles = { login: "تسجيل الدخول", roles: "ابدأ الآن", home: "الرئيسية", elder: "الرئيسية", son: "لوحة الابن", admin: "لوحة الأدمن", meds: "أدويتي", add: "إضافة دواء", appts: "مواعيدي", camera: "تصوير الروشتة", reading: "قراءة الروشتة", review: "مراجعة الأدوية", analytics: "التحليلات", account: "حسابك", deleteConfirm: "تأكيد حذف الحساب", alarm: "تنبيه الجرعة" };
 const pageHints = {
+  login: "سجّل الدخول بـ Google عشان تبدأ الخطوات.",
   roles: "اختار «الحاج الكبير» أو «الابن المتابع» وابدأ.",
   home: "هنا تشوف الجرعة الجاية، تسمع اسمها، أو تأكد إنها اتاخدت.",
   elder: "هنا تشوف الجرعة الجاية، تسمع اسمها، أو تأكد إنها اتاخدت.",
@@ -298,64 +489,90 @@ const pageHints = {
   camera: "صوّر الروشتة أو اختار صورة من الهاتف.",
   reading: "استنى قراءة الروشتة، وبعدين راجع الأدوية.",
   review: "راجع كل دواء وعدّله قبل «حفظ الأدوية».",
-  analytics: "شوف التزام الأسبوع أو ابعت ملخص للابن."
+  analytics: "شوف التزام الأسبوع أو ابعت ملخص للابن.",
+  admin: "دخول خاص لصاحب التطبيق بعد التحقق من رمز الأدمن.",
+  account: "راجع بياناتك أو اطلب حذف الحساب نهائيًا.",
+  deleteConfirm: "اكتب «حذف» بعد مراجعة التحذير لتأكيد الحذف."
 };
 
 function homeForRole() { return S.role === "son" ? "son" : "home"; }
 function syncRoleToView() {
-  const role = view === "son" || view === "analytics" ? "son" : view === "elder" ? "elder" : null;
+  const role = view === "son" ? "son" : view === "elder" ? "elder" : null;
   if (role && role !== S.role) { S.role = role; save(); }
 }
-const navItems = [["home", "home", "الرئيسية"], ["meds", "pill", "أدويتي"], ["appts", "cal", "مواعيدي"], ["roles", "user", "حسابي"]];
+const flowViews = ["home", "meds", "appts", "analytics", "account"];
+const flowLabels = { home: "الرئيسية", meds: "الأدوية", appts: "المواعيد", analytics: "التحليلات", account: "الحساب" };
+
+function flowControls() {
+  if (flowViews.includes(view)) {
+    const index = flowViews.indexOf(view);
+    return `<div class="flow-footer"><div class="flow-progress"><span>الخطوة ${index + 1} من ${flowViews.length} · ${flowLabels[view]}</span><div class="flow-dots">${flowViews.map((item, i) => `<span class="${i === index ? "on" : i < index ? "done" : ""}" title="${flowLabels[item]}"></span>`).join("")}</div></div><div class="flow-actions"><button class="btn secondary small" data-flow="prev" ${index === 0 ? "disabled" : ""}>${ic("back")} السابق</button>${index < flowViews.length - 1 ? `<button class="btn primary small" data-flow="next">التالي ${ic("arrow")}</button>` : `<span class="flow-end">آخر خطوة</span>`}</div></div>`;
+  }
+  const parents = { add: "meds", camera: "meds", reading: "meds", review: "meds", admin: "analytics", alarm: "home" };
+  if (parents[view]) return `<div class="flow-footer flow-footer-single"><button class="text-link" data-go="${parents[view]}">${ic("back")} رجوع</button></div>`;
+  return "";
+}
+function flowGo(direction) {
+  const index = flowViews.indexOf(view);
+  if (index < 0) return;
+  const target = direction === "next" ? flowViews[index + 1] : flowViews[index - 1];
+  if (target) go(target);
+}
 
 function contextBar() {
-  if (view === "intro" || view === "alarm" || view === "roles") return "";
-  const isSon = S.role === "son";
-  const roleLabel = isSon ? "واجهة الابن المتابع" : "واجهة الحاج الكبير";
-  const roleIcon = isSon ? "heart" : "half";
-  return `<div class="context-bar" aria-label="موقعك الحالي"><div class="context-place"><span class="context-role">${ic(roleIcon)} ${roleLabel}</span><span class="context-divider" aria-hidden="true">/</span><strong>${titles[view] || "دوايا ومواعيدي"}</strong></div><p class="context-hint">${pageHints[view] || "اختار من التنقل السفلي اللي تحبه."}</p><button class="context-switch" data-go="roles">تبديل الواجهة</button></div>`;
+  if (view === "intro" || view === "alarm" || view === "roles" || view === "login") return "";
+  const isAdmin = view === "admin";
+  const isSon = !isAdmin && S.role === "son";
+  const roleLabel = isAdmin ? "واجهة الأدمن" : isSon ? "واجهة الابن المتابع" : "واجهة الحاج الكبير";
+  const roleIcon = isAdmin ? "lock" : isSon ? "heart" : "half";
+  return `<div class="context-bar" aria-label="موقعك الحالي"><div class="context-place"><span class="context-role">${ic(roleIcon)} ${roleLabel}</span><span class="context-divider" aria-hidden="true">/</span><strong>${titles[view] || "دوايا ومواعيدي"}</strong></div><p class="context-hint">${pageHints[view] || "استخدم أزرار السابق والتالي لمتابعة الخطوات."}</p><button class="context-switch" data-go="roles">تبديل الواجهة</button></div>`;
 }
 function renderHeader() {
-  const brand = `<a class="brand" href="#roles">دوايا ومواعيدي</a>`;
+  const brand = `<a class="brand" href="#login">دوايا ومواعيدي</a>`;
   if (view === "intro") {
     topbar.innerHTML = `${brand}<nav class="topbar-links" aria-label="روابط التعارف"><button data-go="intro">الفكرة</button><button data-role="elder">للمريض</button><button data-role="son">للأسرة</button></nav><button class="start-btn" data-go="roles">ابدأ الآن</button>`;
   } else if (view === "alarm") {
     topbar.innerHTML = `${brand}<span class="alarm-label">${ic("bell")} تنبيه جرعة</span>`;
+  } else if (view === "login") {
+    topbar.innerHTML = `${brand}<div class="topbar-center">تسجيل الدخول</div>`;
   } else {
     const action = view === "roles" ? "" : `<button class="start-btn" data-go="roles">تبديل الواجهة</button>`;
     topbar.innerHTML = `${brand}<div class="topbar-center">${titles[view] || "دوايا ومواعيدي"}</div>${action}`;
   }
 }
 function renderNav() {
-  const hidden = view === "intro" || view === "alarm" || view === "roles";
-  document.body.classList.toggle("no-nav", hidden);
-  nav.style.display = hidden ? "none" : "flex";
-  if (hidden) { nav.innerHTML = ""; return; }
-  const hr = homeForRole();
-  const active = view === "roles" ? "roles" : ["meds", "add", "camera", "reading", "review"].includes(view) ? "meds" : ["home", "elder", "son", "analytics"].includes(view) ? "home" : view;
-  nav.innerHTML = navItems.map(([key, icon, label]) => {
-    const target = key === "home" ? hr : key;
-    const isActive = active === key;
-    return `<button data-go="${target}" class="${isActive ? "on" : ""}" ${isActive ? 'aria-current="page"' : ""}>${ic(icon)}<span>${label}</span></button>`;
-  }).join("");
+  // The guided flow uses Previous/Next controls instead of the bottom navigation.
+  document.body.classList.add("no-nav");
+  nav.style.display = "none";
+  nav.innerHTML = "";
 }
 function render() {
   stopCam();
   renderHeader();
-  app.innerHTML = contextBar() + views[view]();
+  app.innerHTML = contextBar() + views[view]() + flowControls();
   renderNav();
   bind();
-  if (view === "roles") initGoogle();
-  window.scrollTo({ top: 0, behavior: "smooth" });
+  if (view === "login") initGoogle();
+  window.scrollTo(0, 0);
 }
 function go(v) {
   if (!views[v]) v = "home";
   const keepEdit = v === "add" && editId !== null;
   view = v;
+  if (v === "deleteConfirm") deleteError = "";
+  if (v === "admin") {
+    // Re-check the cookie whenever the private area is opened.
+    adminAuthenticated = false;
+    adminData = null;
+    adminSessionChecked = false;
+    adminCheckStarted = false;
+    adminError = "";
+  }
   syncRoleToView();
   if (!keepEdit) editId = null;
   if (location.hash.slice(1) !== v) location.hash = v;
   render();
+  if (v === "admin") checkAdminSession();
 }
 function stopCam() { stream?.getTracks().forEach(t => t.stop()); stream = null; }
 
@@ -411,16 +628,21 @@ function saveReview() {
 
 function bind() {
   document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go));
+  document.querySelectorAll("[data-flow]").forEach(b => b.onclick = () => flowGo(b.dataset.flow));
   document.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => { editId = +b.dataset.edit; go("add"); });
   document.querySelectorAll("[data-filter]").forEach(b => b.onclick = () => { filter = b.dataset.filter; render(); });
   document.querySelectorAll("[data-delappt]").forEach(b => b.onclick = () => { S.appts = S.appts.filter(a => a.id != b.dataset.delappt); save(); render(); toast("اتحذف الموعد"); });
   document.querySelectorAll("[data-role]").forEach(b => b.onclick = async () => {
+    if (!googleUser) { go("login"); return; }
     S.role = b.dataset.role;
     save();
     if (googleCredential) {
-      try { await fetch("/api/auth/google", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ credential: googleCredential, role: S.role }) }); } catch {}
+      try {
+        const response = await fetch("/api/auth/google", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ credential: googleCredential, role: S.role }) });
+        if (response.ok) googleUser = { ...googleUser, role: S.role };
+      } catch { /* the interface choice is still saved locally */ }
     }
-    go(S.role === "son" ? "son" : "elder");
+    go("home");
   });
   document.querySelectorAll("[data-review-edit]").forEach(b => b.onclick = () => { reviewEdit = +b.dataset.reviewEdit; render(); });
   document.querySelectorAll("[data-review-cancel]").forEach(b => b.onclick = () => { reviewEdit = null; render(); });
@@ -435,8 +657,33 @@ function bind() {
     if (a === "remind") toast("اتبعت تذكير لوالدك");
     if (a === "summary") toast("اتبعت ملخص الأسبوع للابن");
     if (a === "savereview") saveReview();
+    if (a === "admin-logout") adminLogout();
+    if (a === "delete-account") {
+      if (!googleUser) { toast("سجّل الدخول بـ Google أولًا"); go("login"); }
+      else go("deleteConfirm");
+    }
     if (a === "delmed") { S.meds = S.meds.filter(m => m.id !== editId); editId = null; save(); go("meds"); toast("اتحذف الدواء"); }
   });
+
+  const adminForm = $("#adminLoginForm");
+  if (adminForm) adminForm.onsubmit = e => {
+    e.preventDefault();
+    const data = new FormData(adminForm);
+    adminLogin(String(data.get("token") || ""));
+  };
+
+  const deleteForm = $("#deleteAccountForm");
+  if (deleteForm) {
+    const input = $("#deleteConfirmation");
+    const submit = deleteForm.querySelector('button[type="submit"]');
+    const syncDeleteButton = () => { submit.disabled = input.value.trim() !== "حذف" || deleteLoading; };
+    input.oninput = syncDeleteButton;
+    syncDeleteButton();
+    deleteForm.onsubmit = e => {
+      e.preventDefault();
+      deleteAccount(input.value.trim());
+    };
+  }
 
   const mf = $("#medform");
   if (mf) mf.onsubmit = e => {
@@ -492,22 +739,40 @@ $("#file").onchange = e => {
 
 addEventListener("hashchange", () => {
   const h = location.hash.slice(1);
-  if (!h) { go("roles"); return; }
-  if (!views[h]) { go("home"); return; }
+  if (!h) { go("login"); return; }
+  if (!views[h]) { go("login"); return; }
   if (h !== view) go(h);
 });
 const h0 = location.hash.slice(1);
 if (views[h0]) view = h0;
-else if (h0) { view = "home"; location.hash = "home"; }
+else if (h0) { view = "login"; location.hash = "login"; }
 syncRoleToView();
 render();
+if (view === "admin") checkAdminSession();
+else restoreGoogleSession();
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => {});
+
+async function restoreGoogleSession() {
+  if (googleSessionChecked) return;
+  googleSessionChecked = true;
+  try {
+    const response = await fetch("/api/auth/session", { credentials: "same-origin" });
+    if (!response.ok) return;
+    const data = await response.json();
+    if (!data.user?.id) return;
+    googleUser = data.user;
+    if (view === "login") go("roles");
+    else render();
+  } catch { /* no saved session; continue to the Google sign-in button */ }
+}
 
 async function initGoogle() {
   const box = document.querySelector("#googleBtn");
   if (!box) return;
   const fallback = document.querySelector("#googleFallback");
   if (fallback) fallback.onclick = () => toast("دخول Google هيشتغل بعد إضافة GOOGLE_CLIENT_ID في الخادم");
+  await restoreGoogleSession();
+  if (!document.querySelector("#googleBtn")) return;
   if (!location.protocol.startsWith("http")) return;
   try {
     if (!googleCfg) {
@@ -525,6 +790,7 @@ async function initGoogle() {
           const j = await res.json();
           if (!res.ok) throw Error(j.error);
           googleUser = j.user;
+          googleSessionChecked = true;
           toast("تمام، دخلت بحساب Google");
           go("roles");
         } catch { toast("تعذر تسجيل الدخول بـGoogle، جرّب تاني"); }
