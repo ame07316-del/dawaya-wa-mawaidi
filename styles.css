@@ -658,3 +658,8 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,#8
 .all-done .empty-hero-icon{margin-bottom:18px;background:var(--blue);color:#53616c}
 .all-done .med-title{font-size:29px;margin:0 0 8px}
 .all-done .take-btn{min-height:56px;font-size:16px}
+
+.read-error-hint{display:flex;gap:8px;align-items:flex-start;margin:14px 0 0;padding:11px 13px;border:1px dashed var(--line-strong);border-radius:14px;background:#fff;color:var(--muted);font-size:12.5px;line-height:1.8}
+.read-error-hint .ic{width:15px;height:15px;flex:none;margin-top:3px}
+.check-ok{color:#2f6b4f;font-size:13px;line-height:1.8;margin:12px 0 0}
+.admin-note .btn+.form-error{margin-top:10px}

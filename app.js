@@ -93,6 +93,8 @@ let deleteLoading = false;
 let deleteError = "";
 let readLoading = false;
 let readError = "";
+let readErrorHint = "";
+let ocrCheck = null;
 let camError = "";
 let camBusy = false;
 
@@ -382,7 +384,7 @@ function vCamera() {
   const reading = readLoading;
   return `<section class="view camera-view">
     <div class="center-heading"><h1 class="hero-title">صوّر الروشتة،<br> واحنا نقرأها.</h1><p class="hero-desc">حطّ الورقة على ترابيزة والنور عليها واضح، وقرّب الكاميرا ٢٠ سم.</p></div>
-    ${readError ? `<div class="card read-error" role="alert"><div class="read-error-icon">${ic("alert")}</div><p><strong>مش قادرين نقرا الروشتة.</strong> ${esc(readError)}</p><div class="actions"><button class="btn primary" data-act="retryread">${ic("cam")} حاول تاني</button><button class="btn secondary" data-go="add">اكتب الدوا بنفسي</button></div><p class="read-error-help">لو الصورة مش واضحة، صوّرها تاني في نور أحسن. ولو الخدمة واقفة، الإدخال اليدوي بيشتغل عادي.</p></div>` : ""}
+    ${readError ? `<div class="card read-error" role="alert"><div class="read-error-icon">${ic("alert")}</div><p><strong>مش قادرين نقرا الروشتة.</strong> ${esc(readError)}</p><div class="actions"><button class="btn primary" data-act="retryread">${ic("cam")} حاول تاني</button><button class="btn secondary" data-go="add">اكتب الدوا بنفسي</button></div><p class="read-error-help">لو الصورة مش واضحة، صوّرها تاني في نور أحسن. ولو الخدمة واقفة، الإدخال اليدوي بيشتغل عادي.</p>${readErrorHint ? `<p class="read-error-hint">${ic("lock")} إعداد للسيرفر: ${esc(readErrorHint)}</p>` : ""}</div>` : ""}
     <article class="card camera-card">
       <div class="camera-frame" id="frame">
         ${photo ? `<img alt="صورة الروشتة" src="${esc(photo)}">` : `<div class="camera-placeholder"><span class="camera-label">روشتة</span><span class="placeholder-line peach-line"></span><span class="placeholder-line blue-line"></span><span class="placeholder-line short-line"></span></div>`}
@@ -518,6 +520,23 @@ async function adminLogout() {
   toast("تم خروج الأدمن");
 }
 
+async function checkOcr() {
+  if (ocrCheck?.loading) return;
+  ocrCheck = { loading: true };
+  render();
+  try {
+    const r = await fetch("/api/prescription", { credentials: "same-origin", cache: "no-store" });
+    const j = await r.json().catch(() => ({}));
+    ocrCheck = r.ok
+      ? { configured: Boolean(j.configured), env: j.env || "", platform: j.platform || "", error: j.configured ? "" : "مفيش متغير بيئة بالمفتاح المطلوب على السيرفر ده." }
+      : { configured: false, error: j.error || `السيرفر رد بـ ${r.status}` };
+  } catch {
+    ocrCheck = { configured: false, error: "مفيش اتصال بالسيرفر." };
+  }
+  render();
+  toast(ocrCheck.configured ? "خدمة قراءة الروشتة شغالة" : "خدمة قراءة الروشتة مش مفعّلة");
+}
+
 function vAdmin() {
   if (adminLoading && !adminAuthenticated) {
     return `<section class="view admin-view"><div class="card admin-login"><div class="admin-lock">${ic("lock")}</div><h1>جاري التحقق…</h1><p class="muted" role="status">بنأكد دخول الأدمن على الخادم.</p></div></section>`;
@@ -543,6 +562,7 @@ function vAdmin() {
         <div class="admin-kpis"><div><strong>${w.avg}%</strong><span>متوسط الأسبوع</span></div><div><strong>${S.meds.length}</strong><span>أدوية</span></div><div><strong>${S.appts.length}</strong><span>مواعيد</span></div></div>
         <button class="btn secondary" data-go="analytics">فتح التحليلات</button>
       </article>
+      <article class="card admin-note"><div class="admin-lock small">${ic("cam")}</div><h2>فحص قراءة الروشتة</h2><p class="muted">اتأكد إن مفتاح Gemini واصل للسيرفر اللي شغال عليه الموقع (${esc(location.hostname)}).</p><button class="btn secondary" data-act="checkocr" ${ocrCheck?.loading ? "disabled" : ""}>${ocrCheck?.loading ? "بنفحص…" : "افحص الخدمة"}</button>${ocrCheck && !ocrCheck.loading ? `<p class="${ocrCheck.configured ? "check-ok" : "form-error"}" role="status">${ocrCheck.configured ? `شغالة تمام — المفتاح واصل${ocrCheck.env ? ` باسم ${esc(ocrCheck.env)}` : ""}${ocrCheck.platform ? ` (${esc(ocrCheck.platform)})` : ""}.` : `مش مفعّلة: ${esc(ocrCheck.error || "المفتاح مش واصل")}`}</p>` : ""}</article>
       <article class="card admin-note"><div class="admin-lock small">${ic("lock")}</div><h2>دخول مؤمّن</h2><p class="muted">تم التحقق من رمز الأدمن على الخادم. الجلسة الخاصة بهذا المتصفح سارية لمدة 8 ساعات.</p><button class="text-link" data-go="roles">الرجوع لاختيار الواجهة</button></article>
     </div>
   </section>`;
@@ -731,7 +751,7 @@ function demoBanner() {
 function go(v) {
   if (!views[v]) v = S.started ? homeForRole() : "welcome";
   const keepEdit = v === "add" && editId !== null;
-  if (v !== "camera") { readError = ""; camError = ""; }
+  if (v !== "camera") { readError = ""; readErrorHint = ""; camError = ""; }
   if (v !== "camera" && v !== "reading") photo = null;
   view = v;
   if (v === "deleteConfirm") deleteError = "";
@@ -806,10 +826,21 @@ async function shoot() {
   readPhoto();
 }
 
+function keySetupHint() {
+  const host = location.hostname;
+  const where = /\.pages\.dev$/i.test(host)
+    ? "الموقع شغال على Cloudflare Pages: Settings ← Variables and Secrets ← ضيف Secret اسمه GEMINI_API_KEY ← وبعدها Retry deployment."
+    : /\.vercel\.app$/i.test(host)
+      ? "الموقع شغال على Vercel: Project ← Settings ← Environment Variables ← ضيف GEMINI_API_KEY على Production ← وبعدها Redeploy."
+      : `الموقع على ${host}: ضيف متغير بيئة اسمه GEMINI_API_KEY في الاستضافة اللي شغالة عليه.`;
+  return `${where} ولو المفتاح متضاف خلاص، اتأكد إنك عملت نشر جديد بعده.`;
+}
+
 async function readPhoto() {
   if (!photo) { toast("صوّر الروشتة الأول"); return; }
   if (readLoading) return;
   readError = "";
+  readErrorHint = "";
   camError = "";
   readLoading = true;
   go("reading");
@@ -824,7 +855,7 @@ async function readPhoto() {
     let j = {};
     try { j = await r.json(); } catch { /* non-JSON response */ }
     if (r.ok && Array.isArray(j.medications) && j.medications.length) list = j.medications;
-    else if (r.status === 503) failure = "خدمة قراءة الروشتة مش مفعّلة على الخادم (GEMINI_API_KEY ناقص). كلّم صاحب التطبيق.";
+    else if (r.status === 503) { failure = "خدمة قراءة الروشتة مش مفعّلة على الخادم (مفتاح Gemini مش واصل للسيرفر اللي شغال عليه الموقع)."; readErrorHint = keySetupHint(); }
     else if (r.status === 400) failure = "الصورة كبيرة أوي أو مش مقروءة. جرّب صورة أقرب وأوضح.";
     else if (r.status === 401 || r.status === 403) failure = "خدمة القراءة رافضة الطلب. جرّب تاني بعد شوية.";
     else failure = j.error || "السيرفر مردّش بأدوية واضحة من الصورة دي.";
@@ -897,6 +928,7 @@ function bind() {
     if (a === "savereview") saveReview();
     if (a === "admin-logout") adminLogout();
     if (a === "demo") enterDemo();
+    if (a === "checkocr") checkOcr();
     if (a === "exitdemo") exitDemo();
     if (a === "retryread") { if (photo) readPhoto(); else startCamera(); }
     if (a === "retake") { photo = null; readError = ""; render(); }

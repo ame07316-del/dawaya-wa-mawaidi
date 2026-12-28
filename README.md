@@ -33,6 +33,19 @@
 - المدخل من «المزيد» ← «دخول الأدمن» (أو `#admin`).
 - الرمز بيتحقق منه على السيرفر عبر `ADMIN_TOKEN`، والرمز عمره ما بيرجع للمتصفح؛ الجلسة كوكي HttpOnly موقّع لمدة ٨ ساعات.
 
+## لو ظهرت رسالة «خدمة قراءة الروشتة مش مفعّلة»
+
+معناها إن السيرفر اللي بيخدم الموقع **مش واصل له مفتاح Gemini** — الكود شغال والكاميرا شغالة، الناقص هو المفتاح.
+
+1. اتأكد إنت على أنهي استضافة: رابط فيه `.pages.dev` = Cloudflare Pages، ورابط فيه `.vercel.app` = Vercel.
+2. ضيف المفتاح **على نفس الاستضافة**:
+   - **Cloudflare Pages**: Settings ← Variables and Secrets ← Add ← اسمه `GEMINI_API_KEY` (Secret) ← Save، وبعدها Deployments ← Retry deployment.
+   - **Vercel**: Project ← Settings ← Environment Variables ← `GEMINI_API_KEY` لكل من Production و Preview ← Save، وبعدها Deployments ← Redeploy.
+3. اتأكد بفحص سريع: افتح `/api/prescription` في المتصفح — لازم يرجّع `{"ok":true,"configured":true,"env":"GEMINI_API_KEY"}`.
+4. أو من داخل التطبيق: «المزيد» ← «دخول الأدمن» ← كارت **فحص قراءة الروشتة** ← «افحص الخدمة».
+
+أسماء بديلة مقبولة للمفتاح: `GEMINI_API_KEY` أو `GOOGLE_AI_API_KEY` أو `GOOGLE_API_KEY` أو `GEMINI_KEY`.
+
 ## متغيرات البيئة
 
 | المتغير | الاستخدام |

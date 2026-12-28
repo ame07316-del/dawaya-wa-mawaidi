@@ -1,5 +1,13 @@
 // قراءة الروشتة على Cloudflare Pages: المفتاح GEMINI_API_KEY من Secrets فقط، ولا يوضع في كود المتصفح.
 const MODELS = ["gemini-2.5-flash", "gemini-2.0-flash"];
+const KEY_NAMES = ["GEMINI_API_KEY", "GOOGLE_AI_API_KEY", "GOOGLE_API_KEY", "GEMINI_KEY"];
+const readKey = env => {
+  for (const name of KEY_NAMES) {
+    const value = String(env[name] || "").trim();
+    if (value) return { name, value };
+  }
+  return { name: "", value: "" };
+};
 const MAX_DATA_URL = 4_000_000;
 
 const PROMPT = [
@@ -29,12 +37,14 @@ function parseJson(text) {
 }
 
 export async function onRequestGet({ env }) {
-  return json({ ok: true, configured: Boolean(env.GEMINI_API_KEY) });
+  const key = readKey(env);
+  return json({ ok: true, configured: Boolean(key.value), env: key.name, platform: "cloudflare", looked: KEY_NAMES });
 }
 
 export async function onRequestPost({ request, env }) {
-  if (!env.GEMINI_API_KEY) {
-    return json({ error: "خدمة قراءة الروشتة مش مفعّلة: GEMINI_API_KEY ناقص في Secrets." }, 503);
+  const key = readKey(env);
+  if (!key.value) {
+    return json({ error: "خدمة قراءة الروشتة مش مفعّلة: مفيش مفتاح Gemini في Secrets على Cloudflare Pages.", looked: KEY_NAMES, platform: "cloudflare" }, 503);
   }
 
   let body;
@@ -51,7 +61,7 @@ export async function onRequestPost({ request, env }) {
     try {
       const upstream = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
         method: "POST",
-        headers: { "content-type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
+        headers: { "content-type": "application/json", "x-goog-api-key": key.value },
         body: JSON.stringify({
           contents: [{ role: "user", parts: [{ text: PROMPT }, { inline_data: { mime_type: match[1] === "image/jpg" ? "image/jpeg" : match[1], data: match[2] } }] }],
           generationConfig: { temperature: 0.1, responseMimeType: "application/json" }
