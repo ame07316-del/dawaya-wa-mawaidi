@@ -585,3 +585,76 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,#8
   #nav button{font-size:11px}
 }
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* =========================================================
+   ترتيب مبسّط لكبار السن: شاشة بداية، أول خطوة، وضع تجريبي
+   ========================================================= */
+.demo-banner{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:0 auto 18px;padding:12px 16px;border:1px solid #f0dccd;border-radius:18px;background:#fff8f2;color:#6e5140;font-size:14px;line-height:1.7}
+.demo-banner .ic{width:19px;height:19px;flex:none;color:#a47553}
+.demo-banner span{flex:1;min-width:220px}
+.demo-banner .btn{margin-inline-start:auto;min-height:40px;font-size:13px}
+
+.welcome-view,.start-view{max-width:940px;margin:0 auto;padding-top:8px}
+.welcome-head{text-align:center;margin:0 auto 32px}
+.welcome-head h1{font-size:clamp(32px,4vw,46px);line-height:1.28;letter-spacing:-1px;font-weight:800;margin:6px 0 10px}
+.welcome-head .hero-desc{margin:0 auto;text-align:center;max-width:560px}
+.welcome-roles{margin-bottom:8px}
+.welcome-roles .role-card{min-height:320px}
+.welcome-roles .role-card p{font-size:16px;max-width:260px}
+.welcome-roles .role-card .btn{min-width:200px;min-height:58px;font-size:17px}
+.welcome-foot{display:flex;flex-wrap:wrap;gap:10px 26px;justify-content:center;align-items:center;margin-top:26px}
+.welcome-foot .text-link{display:inline-flex;align-items:center;gap:7px;font-size:15px}
+.welcome-foot .ic{width:17px;height:17px}
+
+.start-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+.start-choice{text-align:center;padding:30px 26px;display:flex;flex-direction:column;align-items:center;min-height:310px}
+.start-choice h2{font-size:25px;margin:0 0 8px;font-weight:800}
+.start-choice p{color:var(--muted);font-size:16px;line-height:1.8;margin:0 0 22px;max-width:280px}
+.start-choice .btn{margin-top:auto;min-width:210px}
+
+.empty-hero{max-width:430px;margin-inline:auto;text-align:center;padding:38px 30px;display:flex;flex-direction:column;align-items:center}
+.empty-hero-icon{width:74px;height:74px;border-radius:50%;display:grid;place-items:center;background:var(--peach);color:#6e5140;margin-bottom:16px}
+.empty-hero-icon .ic{width:32px;height:32px}
+.empty-hero h2{font-size:26px;margin:0 0 8px;font-weight:800}
+.empty-hero p{color:var(--muted);font-size:16px;line-height:1.8;margin:0 0 20px}
+.empty-hero .btn{margin-top:auto}
+.empty-state .btn{margin:8px 5px 0}
+
+.more-links{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:16px;padding:0 6px}
+.more-label{color:var(--muted);font-size:13px;font-weight:600;margin-inline-end:4px}
+.more-link{display:inline-flex;align-items:center;gap:7px;min-height:44px;padding:9px 16px;border:1px solid var(--line);border-radius:999px;background:rgba(255,255,255,.72);color:var(--muted);font-size:14px;font-weight:600}
+.more-link:hover{color:var(--ink);background:#fff;border-color:var(--line-strong)}
+.more-link .ic{width:17px;height:17px}
+.more-link.demo-off{color:var(--danger);border-color:#eed1c7;background:#fff5f0}
+
+.camera-hint{color:var(--muted);font-size:14px;margin:14px 0 0;line-height:1.7}
+.camera-hint[hidden]{display:none}
+.capture-label{color:var(--muted);font-size:14px;margin:12px 0 0}
+.capture-btn:disabled{opacity:.5;cursor:default;transform:none}
+
+.read-error{max-width:620px;margin:0 auto 20px;padding:22px 24px;text-align:start;border-color:#eed1c7;background:#fff8f5}
+.read-error-icon{width:46px;height:46px;border-radius:14px;background:#f9e4df;color:var(--danger);display:grid;place-items:center;margin-bottom:12px}
+.read-error-icon .ic{width:23px;height:23px}
+.read-error p{margin:0 0 14px;font-size:15px;line-height:1.9;color:var(--ink)}
+.read-error .actions{justify-content:flex-start}
+.read-error-help{color:var(--muted)!important;font-size:13px!important;margin:12px 0 0!important}
+
+/* أهداف لمس أكبر وأوضح في الفوتر */
+.flow-actions .btn{min-height:54px;padding:12px 26px;font-size:16px;box-shadow:none}
+
+@media(max-width:760px){
+  .start-choices{grid-template-columns:1fr}
+  .start-choice{min-height:0;padding:24px 20px}
+  .welcome-roles .role-card{min-height:0}
+  .welcome-foot{flex-direction:column;gap:14px}
+  .flow-actions{width:100%}
+  .flow-actions .btn{flex:1;font-size:15px;padding-inline:14px}
+  .more-links{justify-content:center}
+  .demo-banner{font-size:13px}
+  .demo-banner .btn{margin-inline-start:0;width:100%}
+}
+
+.all-done{text-align:center;align-items:center;justify-content:center}
+.all-done .empty-hero-icon{margin-bottom:18px;background:var(--blue);color:#53616c}
+.all-done .med-title{font-size:29px;margin:0 0 8px}
+.all-done .take-btn{min-height:56px;font-size:16px}

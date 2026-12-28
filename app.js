@@ -24,15 +24,17 @@ const I = {
   heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8z"/>',
   alert: '<path d="M12 3 2.5 20h19z"/><path d="M12 9v5M12 17.5v.1"/>',
   lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  play: '<path d="M7 4.5v15l13-7.5z"/>',
   arrow: '<path d="M19 12H5M11 18l-6-6 6-6"/>'
 };
 const ic = (name, cls = "") => `<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${I[name] || I.user}</svg>`;
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const clone = value => JSON.parse(JSON.stringify(value));
 
-const seed = {
+// بيانات العرض التجريبي — بتظهر بعلامة واضحة في «الوضع التجريبي» فقط، ومش بتتحفظ لمستخدم جديد.
+const demoData = {
   meds: [
-    { id: 1, name: "أماريل 2 مجم", dose: "قرص واحد قبل الأكل", time: "9:00 صباحًا", timeShort: "9:00 ص", qty: 12, taken: true, repeat: "كل يوم" },
+    { id: 1, name: "أماريل 2 مجم", dose: "قرص واحد قبل الفطار", time: "9:00 صباحًا", timeShort: "9:00 ص", qty: 12, taken: false, repeat: "كل يوم" },
     { id: 2, name: "فيتامين د 1000 وحدة", dose: "كبسولة واحدة", time: "2:00 ظهرًا", timeShort: "2:00 م", qty: 6, taken: true, repeat: "كل يوم" },
     { id: 3, name: "كونكور 5 مجم", dose: "قرص واحد بعد الأكل", time: "8:00 مساءً", timeShort: "8:00 م", qty: 18, taken: false, repeat: "كل يوم" }
   ],
@@ -41,22 +43,35 @@ const seed = {
     { id: 2, title: "تحليل سكر صايم", when: "السبت 9:00 صباحًا", day: "السبت", time: "9:00 ص", place: "معمل المختبر", status: "محجوز" },
     { id: 3, title: "مراجعة الضغط", when: "الأحد 11:30 صباحًا", day: "الأحد", time: "11:30 ص", place: "الوحدة الصحية", status: "محجوز" }
   ],
-  weekly: [100, 93, 100, 71, 100, 86, 100],
-  role: "elder"
+  weekly: [100, 93, 100, 71, 100, 86, 100]
 };
+
+const STATE_VERSION = 2;
+const blankState = () => ({
+  v: STATE_VERSION,
+  meds: [],
+  appts: [],
+  weekly: [0, 0, 0, 0, 0, 0, 0],
+  role: "elder",
+  demo: false,
+  started: false
+});
 
 let S;
 try {
   const saved = JSON.parse(localStorage.getItem("dawaya"));
-  S = saved ? { ...clone(seed), ...saved } : clone(seed);
-} catch { S = clone(seed); }
-S.meds = Array.isArray(S.meds) ? S.meds : clone(seed.meds);
-S.appts = Array.isArray(S.appts) ? S.appts : clone(seed.appts);
-S.weekly = Array.isArray(S.weekly) && S.weekly.length === 7 ? S.weekly : clone(seed.weekly);
+  // أي بيانات قديمة (v1) كانت بيانات عرض، فبنا نبدأ بحساب نضيف بدل ما نعرض أدوية مش بتاعة المستخدم.
+  S = saved && saved.v === STATE_VERSION ? { ...blankState(), ...saved } : blankState();
+} catch { S = blankState(); }
+S.meds = Array.isArray(S.meds) ? S.meds : [];
+S.appts = Array.isArray(S.appts) ? S.appts : [];
+S.weekly = Array.isArray(S.weekly) && S.weekly.length === 7 ? S.weekly : blankState().weekly;
+S.demo = Boolean(S.demo);
+S.started = Boolean(S.started);
 if (!["elder", "son"].includes(S.role)) S.role = "elder";
 
 const save = () => localStorage.setItem("dawaya", JSON.stringify(S));
-let view = "login";
+let view = "welcome";
 let googleUser = null;
 let googleCredential = null;
 let editId = null;
@@ -76,16 +91,43 @@ let adminCheckStarted = false;
 let adminError = "";
 let deleteLoading = false;
 let deleteError = "";
+let readLoading = false;
+let readError = "";
+let camError = "";
+let camBusy = false;
 
 const emptyMed = { id: 0, name: "مفيش أدوية محفوظة", dose: "ضيف دواء للبدء", time: "—", timeShort: "—", qty: 0, taken: false };
+const hasMeds = () => Array.isArray(S.meds) && S.meds.length > 0;
 const next = () => S.meds.find(m => !m.taken) || S.meds[0] || emptyMed;
 const shortTime = m => m.timeShort || String(m.time || "—").replace("صباحًا", "ص").replace("مساءً", "م").replace("ظهرًا", "م").replace(/\s+/g, " ").trim();
 const unit = m => /كبسول/i.test(m.dose || "") ? "كبسولات" : "قرص";
 
+function enterDemo() {
+  S.demo = true;
+  S.started = true;
+  S.meds = clone(demoData.meds);
+  S.appts = clone(demoData.appts);
+  S.weekly = clone(demoData.weekly);
+  save();
+  go("home");
+  toast("الوضع التجريبي شغال — البيانات دي للعرض بس");
+}
+
+function exitDemo() {
+  S = { ...blankState(), role: S.role, started: true };
+  save();
+  review = null;
+  photo = null;
+  editId = null;
+  readError = "";
+  go("welcome");
+  toast("اتقفل الوضع التجريبي واتمسحت بيانات العرض");
+}
+
 function weekly() {
-  const values = S.weekly.length === 7 ? S.weekly.map(Number) : clone(seed.weekly);
+  const values = S.weekly.length === 7 ? S.weekly.map(Number) : blankState().weekly;
   const avg = Math.round(values.reduce((a, b) => a + b, 0) / values.length);
-  return { values, avg, taken: 20, missed: 1 };
+  return { values, avg, taken: S.meds.filter(m => m.taken).length, missed: S.meds.filter(m => !m.taken).length };
 }
 function filterAppts() {
   const list = S.appts || [];
@@ -136,30 +178,122 @@ function vIntro() {
   return split(copy, nextCard(m, true), "intro-view");
 }
 
+function vWelcome() {
+  const roles = [
+    { id: "elder", icon: "half", tone: "peach", title: "أنا اللي باخد الدوا", desc: "جرعتك الجاية بخط كبير، تسمع اسمها، وتأكد بضغطة واحدة." },
+    { id: "son", icon: "heart", tone: "blue", title: "أنا الابن المتابع", desc: "تشوف التزام والدك وتبعتله تذكير." }
+  ];
+  return `<section class="view welcome-view">
+    <div class="welcome-head">
+      <div class="login-brand-mark">${ic("heart")}</div>
+      <span class="eyebrow">أهلًا بيك في دوايا ومواعيدي</span>
+      <h1>مين اللي هيستخدم التطبيق؟</h1>
+      <p class="hero-desc">اختار مرة واحدة، وبعدها كل حاجة هتبقى بزر واحد واضح وخط كبير.</p>
+    </div>
+    <div class="roles welcome-roles">${roles.map(x => `<article class="card role-card ${x.id}">
+      <div class="role-icon ${x.tone}">${ic(x.icon)}</div>
+      <h2>${x.title}</h2><p>${x.desc}</p>
+      <button class="btn ${S.role === x.id ? "primary" : "secondary"} big" data-role="${x.id}">ابدأ</button>
+    </article>`).join("")}</div>
+    <div class="welcome-foot">
+      <button class="text-link" data-act="demo">جرّب وضع تجريبي ببيانات جاهزة</button>
+      <button class="text-link" data-go="login">${ic("lock")} تسجيل الدخول بـ Google (اختياري)</button>
+    </div>
+  </section>`;
+}
+
+function vStart() {
+  return `<section class="view start-view">
+    <div class="welcome-head">
+      <span class="eyebrow">أول خطوة</span>
+      <h1>نبدأ بإيه؟</h1>
+      <p class="hero-desc">أسهل طريقة إنك تصوّر الروشتة واحنا نكتب الأدوية بدالك، وبعدها تراجعها قبل الحفظ.</p>
+    </div>
+    <div class="start-choices">
+      <article class="card start-choice">
+        <div class="role-icon peach">${ic("cam")}</div>
+        <h2>صوّر الروشتة</h2>
+        <p>ضغطة واحدة على الكاميرا، ونقرا الأدوية، وإنت تراجعها قبل الحفظ.</p>
+        <button class="btn primary big" data-go="camera">افتح الكاميرا</button>
+      </article>
+      <article class="card start-choice">
+        <div class="role-icon blue">${ic("plus")}</div>
+        <h2>هكتب الدوا بنفسي</h2>
+        <p>اكتب اسم الدواء والميعاد خطوة خطوة، من غير كاميرا.</p>
+        <button class="btn secondary big" data-go="add">ضيف دواء</button>
+      </article>
+    </div>
+    <div class="welcome-foot">
+      <button class="text-link" data-act="demo">أو جرّب وضع تجريبي ببيانات جاهزة</button>
+      <button class="text-link" data-go="home">تخطّي دلوقتي</button>
+    </div>
+  </section>`;
+}
+
+function vEmptyHome() {
+  const copy = hero(
+    "لسه مفيش أدوية<br> عندك.",
+    "أول حاجة نعملها: صوّر الروشتة أو اكتب الدوا بنفسك. عمرنا ما هنحفظ حاجة من غير ما تراجعها.",
+    `<button class="btn primary big" data-go="camera">${ic("cam")} صوّر الروشتة</button><button class="btn secondary" data-go="add">${ic("plus")} ضيف دواء بنفسي</button>`,
+    `<p class="upcoming">عايز تشوف التطبيق شغال ببيانات جاهزة؟ اضغط «جرّب وضع تجريبي» تحت.</p>`
+  );
+  const visual = `<article class="card empty-hero">
+    <div class="empty-hero-icon">${ic("pill")}</div>
+    <h2>مفيش أدوية لسه</h2>
+    <p>لما تضيف أول دواء، هنا هيظهر «الدواء القادم» بزر كبير «✓ أخدته».</p>
+    <button class="btn secondary" data-act="demo">جرّب وضع تجريبي</button>
+  </article>`;
+  return split(copy, visual, "empty-home-view");
+}
+
+function allDoneCard() {
+  return `<article class="card next-card all-done">
+    <div class="empty-hero-icon">${ic("check")}</div>
+    <h2 class="med-title">خلصت جرعات النهاردة</h2>
+    <p class="med-dose">كل الأدوية اتأكدت. هنفكرك بالجرعة الجديدة في ميعادها.</p>
+    <button class="btn secondary take-btn" data-go="meds">شوف أدويتك كلها</button>
+  </article>`;
+}
+
 function vElder() {
   const m = next();
   const a = S.appts[0];
+  const allTaken = S.meds.length > 0 && S.meds.every(x => x.taken);
+  if (allTaken) {
+    const doneCopy = hero(
+      "خلصت جرعات النهاردة،<br>برافو عليك.",
+      "كل الأدوية اتأكدت. مش محتاج تعمل حاجة تانية دلوقتي.",
+      `<button class="btn secondary" data-go="meds">${ic("pill")} شوف أدويتك</button>`,
+      a ? `<p class="upcoming">موعدك القادم: ${esc(a.title)} — ${esc(a.when)}</p>` : ""
+    );
+    return split(doneCopy, allDoneCard(), "elder-view");
+  }
   const copy = hero(
     "جرعة واحدة واضحة،<br>من غير لخبطة.",
-    "كل اللي تحتاجه قدامك بخط كبير، وزر واحد واضح لتأأكيد الجرعة.",
+    "كل اللي تحتاجه قدامك بخط كبير، وزر واحد واضح لتأكيد الجرعة.",
     `<button class="btn secondary" data-act="voice">${ic("vol")} اسمع اسم الدواء</button>`,
     a ? `<p class="upcoming">موعدك القادم: ${esc(a.title)} — ${esc(a.when)}</p>` : ""
   );
   return split(copy, nextCard(m), "elder-view");
 }
-function vHome() { return S.role === "son" ? vSon() : vElder(); }
+function vHome() {
+  if (S.role === "son") return vSon();
+  if (!hasMeds()) return vEmptyHome();
+  return vElder();
+}
 
 function vLogin() {
   return `<section class="view login-view">
     <div class="login-card card">
       <div class="login-brand-mark">${ic("heart")}</div>
-      <span class="eyebrow">أهلًا بيك في دوايا ومواعيدي</span>
-      <h1>ابدأ بتسجيل الدخول</h1>
-      <p>سجّل بحساب Google عشان نحدد حسابك ونحميه، ونقدر نرجعه أو نحذفه بأمان.</p>
+      <span class="eyebrow">خطوة اختيارية</span>
+      <h1>سجّل الدخول بـ Google</h1>
+      <p>مش لازم تسجّل عشان تستخدم التطبيق. الدخول بيفيدك لو عايز ترجع لبياناتك على جهاز تاني، أو تحذف حسابك بأمان.</p>
       <div class="google-row login-google-row"><div id="googleBtn" class="google-btn"><button class="btn secondary google-small" id="googleFallback" type="button"><span class="gmark">G</span> الدخول بحساب Google</button></div></div>
-      <p class="login-note">${ic("lock")} دخولك أمن، ومش هنشارك بياناتك.</p>
+      <p class="login-note">${ic("lock")} دخولك آمن، ومش هنشارك بياناتك.</p>
+      <button class="text-link" data-go="welcome">${ic("back")} كمّل من غير حساب</button>
     </div>
-    <div class="login-steps" aria-label="خطوات البداية"><span>1 تسجيل الدخول</span><span>2 اختيار الواجهة</span><span>3 خطواتك</span></div>
+    <div class="login-steps" aria-label="خطوات البداية"><span>1 اختيار الواجهة</span><span>2 صوّر الروشتة</span><span>3 راجع واحفظ</span></div>
   </section>`;
 }
 
@@ -168,16 +302,15 @@ function vRoles() {
     { id: "elder", icon: "half", title: "الحاج الكبير", desc: "هتشوف جرعتك الجاية، تسمع اسمها، وتأكد إنها اتاخدت.", label: "ادخل كواجهة الحاج" },
     { id: "son", icon: "heart", title: "الابن المتابع", desc: "هتشوف التزام والدك، وتبعثله تذكير.", label: "ادخل كواجهة الابن" }
   ];
-  const canChoose = Boolean(googleUser);
   return `<section class="view roles-view">
-    <div class="roles-heading"><span class="eyebrow">الخطوة الثانية</span><h1>ابدأ الآن</h1><p>اختار الواجهة اللي هتبقى داخله، وهنمشي معاك خطوة خطوة.</p></div>
+    <div class="roles-heading"><span class="eyebrow">الواجهة الحالية: ${S.role === "son" ? "الابن المتابع" : "الحاج الكبير"}</span><h1>تبديل الواجهة</h1><p>اختار الواجهة اللي هتستخدمها، وهنرجعك للرئيسية على طول.</p></div>
     <div class="roles">${roles.map(x => `<article class="card role-card ${x.id}">
       <div class="role-icon ${x.id === "son" ? "blue" : "peach"}">${ic(x.icon)}</div>
       <h2>${x.title}</h2><p>${x.desc}</p>
-      <button class="btn ${S.role === x.id ? "primary" : "secondary"}" data-role="${x.id}" ${canChoose ? "" : "disabled"}>${x.label}</button>
+      <button class="btn ${S.role === x.id ? "primary" : "secondary"}" data-role="${x.id}">${S.role === x.id ? "الواجهة الحالية" : x.label}</button>
     </article>`).join("")}</div>
-    <p class="roles-help">بعد اختيارك، هتفتح الرئيسية وتكمّل من أزرار التالي.</p>
-    ${googleUser ? `<p class="google-note">أهلًا ${esc(googleUser.name || "بيك")}، حساب Google جاهز.</p>` : `<div class="roles-login-note"><button class="btn secondary" data-go="login">سجّل الدخول بـ Google أولًا</button></div>`}
+    <p class="roles-help">بعد اختيارك، هتفتح الرئيسية وتكمّل من أزرار السابق والتالي.</p>
+    ${googleUser ? `<p class="google-note">أهلًا ${esc(googleUser.name || "بيك")}، حساب Google جاهز.</p>` : `<div class="roles-login-note"><button class="btn secondary" data-go="login">سجّل الدخول بـ Google (اختياري)</button></div>`}
   </section>`;
 }
 
@@ -196,7 +329,7 @@ function vMeds() {
     `<button class="btn primary" data-go="add">${ic("plus")} ضيف دواء</button>`,
     `<div class="hero-badges">${badge(`${S.meds.length} أدوية نشطة`, "blue")}${badge("المخزون كافية", "peach")}</div>`
   );
-  return split(copy, `<div class="med-list">${S.meds.map(medCard).join("") || `<div class="card empty-state">لسه مفيش أدوية. ضيف أول دواء.</div>`}</div>`, "meds-view");
+  return split(copy, `<div class="med-list">${S.meds.map(medCard).join("") || `<div class="card empty-state"><p>لسه مفيش أدوية مضافة.</p><button class="btn primary" data-go="camera">${ic("cam")} صوّر الروشتة</button><button class="btn secondary" data-go="add">${ic("plus")} ضيف دواء بنفسي</button></div>`}</div>`, "meds-view");
 }
 
 function medForm(m = {}) {
@@ -215,9 +348,9 @@ function medForm(m = {}) {
   </form>`;
 }
 function vAdd() {
-  const m = S.meds.find(x => x.id === editId) || S.meds.find(x => !x.taken) || seed.meds[2];
+  const m = S.meds.find(x => x.id === editId) || S.meds.find(x => !x.taken) || {};
   const copy = hero(
-    editId ? "عدّل الدواء<br> خطوة خطوة." : "ضيف دواعك<br> خطوة خطوة.",
+    editId ? "عدّل الدواء<br> خطوة خطوة." : "ضيف دواءك<br> خطوة خطوة.",
     "اكتب التفاصيل، وشوف معاينة التنبيه قبل ما تحفظ.",
     "",
     medForm(m)
@@ -246,15 +379,24 @@ function vAppts() {
 }
 
 function vCamera() {
+  const reading = readLoading;
   return `<section class="view camera-view">
-    <div class="center-heading"><h1 class="hero-title">صوّر الروشتة،<br> واحنا نقرأها.</h1><p class="hero-desc">قرّب الكاميرا وخلّي الكلام واضح.</p></div>
+    <div class="center-heading"><h1 class="hero-title">صوّر الروشتة،<br> واحنا نقرأها.</h1><p class="hero-desc">حطّ الورقة على ترابيزة والنور عليها واضح، وقرّب الكاميرا ٢٠ سم.</p></div>
+    ${readError ? `<div class="card read-error" role="alert"><div class="read-error-icon">${ic("alert")}</div><p><strong>مش قادرين نقرا الروشتة.</strong> ${esc(readError)}</p><div class="actions"><button class="btn primary" data-act="retryread">${ic("cam")} حاول تاني</button><button class="btn secondary" data-go="add">اكتب الدوا بنفسي</button></div><p class="read-error-help">لو الصورة مش واضحة، صوّرها تاني في نور أحسن. ولو الخدمة واقفة، الإدخال اليدوي بيشتغل عادي.</p></div>` : ""}
     <article class="card camera-card">
       <div class="camera-frame" id="frame">
         ${photo ? `<img alt="صورة الروشتة" src="${esc(photo)}">` : `<div class="camera-placeholder"><span class="camera-label">روشتة</span><span class="placeholder-line peach-line"></span><span class="placeholder-line blue-line"></span><span class="placeholder-line short-line"></span></div>`}
       </div>
-      <button class="capture-btn" id="shoot" aria-label="التقط الصورة"><span></span></button>
+      <p class="camera-hint" id="cam-error" ${camError ? "" : "hidden"}>${esc(camError)}</p>
+      <button class="capture-btn" id="shootMain" aria-label="التقط الصورة واقرأها" ${reading ? "disabled" : ""}><span></span></button>
+      <p class="capture-label">${reading ? "بنقرا الروشتة…" : photo ? "دوس الزرار عشان نقرا الصورة" : "دوس الزرار مرة واحدة: بنصوّر ونقرا"}</p>
     </article>
-    <div class="camera-actions">${badge("راجع قبل الحفظ دايمًا", "peach")}<div class="actions"><button class="btn primary" id="shootMain">${ic("cam")} التقط الصورة</button><button class="btn secondary" id="pick">${ic("plus")} اختر صورة من الهاتف</button>${photo ? '<button class="btn primary" id="read">اقرأ الروشتة</button>' : ""}</div></div>
+    <div class="camera-actions">${badge("راجع قبل الحفظ دايمًا", "peach")}<div class="actions">
+      <button class="btn primary big" id="shoot" ${reading ? "disabled" : ""}>${ic("cam")} ${reading ? "بنقرا…" : photo ? "اقرأ الصورة" : "صوّر واقرأ"}</button>
+      <button class="btn secondary" id="pick">${ic("plus")} اختر صورة من الهاتف</button>
+      ${photo ? `<button class="btn secondary" data-act="retake">صورة تانية</button>` : ""}
+      <button class="text-link" data-go="add">اكتب الدوا بنفسي بدل التصوير</button>
+    </div></div>
   </section>`;
 }
 function vReading() {
@@ -279,6 +421,11 @@ function vReview() {
 function vSon() {
   const m = next();
   const w = weekly();
+  if (!hasMeds()) {
+    const copy = hero("متابعة والدك،<br> وبالك مطمن.", "لسه مفيش أدوية محفوظة على الجهاز ده. خلي والدك يضيف أدويته، أو جرّب الوضع التجريبي عشان تشوف الشكل النهائي.", `<button class="btn primary" data-go="roles">${ic("half")} افتح واجهة الحاج</button><button class="btn secondary" data-act="demo">جرّب وضع تجريبي</button>`);
+    const visual = `<article class="card empty-hero"><div class="empty-hero-icon">${ic("heart")}</div><h2>مفيش بيانات لسه</h2><p>أول ما تتضاف أدوية، هنا هيظهر التزام والدك ونسبة الأسبوع.</p></article>`;
+    return split(copy, visual, "son-view");
+  }
   const copy = hero("متابعة والدك،<br> وبالك مطمن.", "جرعتين تمت وواحدة قادمة. تقدر تبعث تذكير، وتعديل الأدوية بموافقة من والدك.", `<button class="btn primary" data-act="remind">${ic("bell")} إرسال تذكير</button><button class="text-link" data-go="analytics">شوف التحليلات</button>`);
   const visual = `<article class="card son-card"><div class="progress-ring" style="--progress:${w.avg * 3.6}deg"><div class="ring-inner"><strong>${w.avg}%</strong><span>الالتزام اليوم</span></div></div><div class="son-med"><span class="badge peach">الجرعة القادمة</span><h2 class="med-title">${esc(m.name)}</h2><p class="med-dose">${esc(shortTime(m))} — ${esc(m.dose)}</p><button class="btn secondary" data-go="meds">شوف جرعات اليوم</button></div></article>`;
   return split(copy, visual, "son-view");
@@ -445,7 +592,7 @@ async function deleteAccount(confirmation) {
     try { data = await response.json(); } catch { /* handled by the status below */ }
     if (!response.ok) throw new Error(data.error || "تعذر حذف الحساب من الخادم");
     localStorage.removeItem("dawaya");
-    S = { ...clone(seed), meds: [], appts: [], weekly: Array(7).fill(100), role: "elder" };
+    S = blankState();
     save();
     googleUser = null;
     googleCredential = null;
@@ -455,7 +602,7 @@ async function deleteAccount(confirmation) {
     photo = null;
     editId = null;
     deleteLoading = false;
-    go("login");
+    go("welcome");
     toast("تم حذف الحساب والبيانات نهائيًا");
   } catch (error) {
     deleteLoading = false;
@@ -466,8 +613,10 @@ async function deleteAccount(confirmation) {
 
 function vAnalytics() {
   const w = weekly();
-  const copy = hero("الالتزام الأسبوع<br> باين على طول.", "نسبة الالتزام 93%. جرعة واحدة فايت يوم الثلاثاء، وباقي الأسبوع منتظم.", `<button class="btn primary" data-act="summary">${ic("bell")} ابعت ملخص للابن</button><button class="btn secondary" data-go="${S.role === "son" ? "son" : "home"}">رجوع ${S.role === "son" ? "لوحة الابن" : "الرئيسية"}</button>`, `<div class="hero-badges">${badge("20 جرعة تمت", "blue")}${badge("جرعة واحدة فايت", "peach")}</div>`);
-  return split(copy, `<article class="card chart-card"><h2>الالتزام من السبت للجمعة</h2>${chart()}<button class="admin-entry" data-go="admin" aria-label="دخول الأدمن" title="دخول الأدمن">${ic("lock")}<span>دخول الأدمن</span></button></article>`, "analytics-view");
+  const done = S.meds.filter(m => m.taken).length;
+  const left = S.meds.length - done;
+  const copy = hero("الالتزام الأسبوع<br> باين على طول.", hasMeds() ? `متوسط الأسبوع ${w.avg}%، وفيه ${done} جرعة متأكدة و${left} لسه.` : "لسه مفيش أدوية محفوظة، فأول ما تضيفها هتبان نسبة الالتزام هنا.", `<button class="btn primary" data-act="summary">${ic("bell")} ابعت ملخص للابن</button><button class="btn secondary" data-go="${S.role === "son" ? "son" : "home"}">رجوع ${S.role === "son" ? "لوحة الابن" : "الرئيسية"}</button>`, `<div class="hero-badges">${badge(`${done} جرعة تمت`, "blue")}${badge(`${left} جرعة لسه`, "peach")}</div>`);
+  return split(copy, `<article class="card chart-card"><h2>الالتزام من السبت للجمعة</h2>${chart()}</article>`, "analytics-view");
 }
 
 function vAlarm() {
@@ -475,10 +624,12 @@ function vAlarm() {
   return `<section class="view alarm-view"><div class="alarm-symbol">${ic("half")}</div><h1>ميعاد الدواء</h1><article class="card alarm-card"><h2 class="med-title">${esc(m.name)}</h2><p class="med-dose">${esc(m.dose)}</p><strong class="alarm-time">${esc(m.time)}</strong></article><div class="actions"><button class="btn secondary" data-act="voice">${ic("vol")} اسمع اسم الدواء</button><button class="btn primary" data-act="alarmtaken">أخذت الدواء الآن ✓</button></div></section>`;
 }
 
-const views = { login: vLogin, intro: vIntro, home: vHome, elder: vElder, roles: vRoles, meds: vMeds, add: vAdd, appts: vAppts, camera: vCamera, reading: vReading, review: vReview, son: vSon, admin: vAdmin, analytics: vAnalytics, account: vAccount, deleteConfirm: vDeleteConfirm, alarm: vAlarm };
-const titles = { login: "تسجيل الدخول", roles: "ابدأ الآن", home: "الرئيسية", elder: "الرئيسية", son: "لوحة الابن", admin: "لوحة الأدمن", meds: "أدويتي", add: "إضافة دواء", appts: "مواعيدي", camera: "تصوير الروشتة", reading: "قراءة الروشتة", review: "مراجعة الأدوية", analytics: "التحليلات", account: "حسابك", deleteConfirm: "تأكيد حذف الحساب", alarm: "تنبيه الجرعة" };
+const views = { welcome: vWelcome, start: vStart, login: vLogin, intro: vIntro, home: vHome, elder: vElder, roles: vRoles, meds: vMeds, add: vAdd, appts: vAppts, camera: vCamera, reading: vReading, review: vReview, son: vSon, admin: vAdmin, analytics: vAnalytics, account: vAccount, deleteConfirm: vDeleteConfirm, alarm: vAlarm };
+const titles = { welcome: "أهلًا بيك", start: "أول خطوة", login: "تسجيل الدخول", roles: "تبديل الواجهة", home: "الرئيسية", elder: "الرئيسية", son: "لوحة الابن", admin: "لوحة الأدمن", meds: "أدويتي", add: "إضافة دواء", appts: "مواعيدي", camera: "تصوير الروشتة", reading: "قراءة الروشتة", review: "مراجعة الأدوية", analytics: "التحليلات", account: "حسابك", deleteConfirm: "تأكيد حذف الحساب", alarm: "تنبيه الجرعة" };
 const pageHints = {
-  login: "سجّل الدخول بـ Google عشان تبدأ الخطوات.",
+  welcome: "اختار مين اللي هيستخدم التطبيق، وبعدها كل حاجة بزر واحد كبير.",
+  start: "أول خطوة: صوّر الروشتة أو اكتب الدوا بنفسك.",
+  login: "تسجيل الدخول اختياري — تقدر تكمّل من غيره.",
   roles: "اختار «الحاج الكبير» أو «الابن المتابع» وابدأ.",
   home: "هنا تشوف الجرعة الجاية، تسمع اسمها، أو تأكد إنها اتاخدت.",
   elder: "هنا تشوف الجرعة الجاية، تسمع اسمها، أو تأكد إنها اتاخدت.",
@@ -500,44 +651,59 @@ function syncRoleToView() {
   const role = view === "son" ? "son" : view === "elder" ? "elder" : null;
   if (role && role !== S.role) { S.role = role; save(); }
 }
-const flowViews = ["home", "meds", "appts", "analytics", "account"];
-const flowLabels = { home: "الرئيسية", meds: "الأدوية", appts: "المواعيد", analytics: "التحليلات", account: "الحساب" };
+const flowViews = ["home", "meds", "appts"];
+const flowLabel = item => item === "home" && S.role === "son" ? "متابعة الابن" : { home: "الجرعة الجاية", meds: "الأدوية", appts: "المواعيد" }[item];
+
+// «son» هو نفس الرئيسية لكن بواجهة الابن، فبنعتبره أول خطوة.
+const flowCurrent = () => view === "son" ? "home" : view;
+
+function moreLinks() {
+  const items = [
+    ["analytics", "التحليلات", "chart"],
+    ["account", "حسابك", "user"],
+    ["roles", "تبديل الواجهة", "half"],
+    ["admin", "دخول الأدمن", "lock"]
+  ];
+  return `<div class="more-links" aria-label="روابط إضافية"><span class="more-label">المزيد</span>${items.map(([target, label, icon]) => `<button class="more-link" data-go="${target}">${ic(icon)} ${label}</button>`).join("")}${S.demo ? `<button class="more-link demo-off" data-act="exitdemo">${ic("alert")} خروج من الوضع التجريبي</button>` : `<button class="more-link" data-act="demo">${ic("play")} الوضع التجريبي</button>`}</div>`;
+}
 
 function flowControls() {
-  if (flowViews.includes(view)) {
-    const index = flowViews.indexOf(view);
-    return `<div class="flow-footer"><div class="flow-progress"><span>الخطوة ${index + 1} من ${flowViews.length} · ${flowLabels[view]}</span><div class="flow-dots">${flowViews.map((item, i) => `<span class="${i === index ? "on" : i < index ? "done" : ""}" title="${flowLabels[item]}"></span>`).join("")}</div></div><div class="flow-actions"><button class="btn secondary small" data-flow="prev" ${index === 0 ? "disabled" : ""}>${ic("back")} السابق</button>${index < flowViews.length - 1 ? `<button class="btn primary small" data-flow="next">التالي ${ic("arrow")}</button>` : `<span class="flow-end">آخر خطوة</span>`}</div></div>`;
+  const current = flowCurrent();
+  const index = flowViews.indexOf(current);
+  if (index >= 0) {
+    return `<div class="flow-footer"><div class="flow-progress"><span>الخطوة ${index + 1} من ${flowViews.length} · ${flowLabel(current)}</span><div class="flow-dots">${flowViews.map((item, i) => `<span class="${i === index ? "on" : i < index ? "done" : ""}" title="${flowLabel(item)}"></span>`).join("")}</div></div><div class="flow-actions"><button class="btn secondary" data-flow="prev" ${index === 0 ? "disabled" : ""}>${ic("back")} السابق</button>${index < flowViews.length - 1 ? `<button class="btn primary" data-flow="next">التالي ${ic("arrow")}</button>` : `<span class="flow-end">آخر خطوة</span>`}</div></div>${moreLinks()}`;
   }
-  const parents = { add: "meds", camera: "meds", reading: "meds", review: "meds", admin: "analytics", alarm: "home" };
-  if (parents[view]) return `<div class="flow-footer flow-footer-single"><button class="text-link" data-go="${parents[view]}">${ic("back")} رجوع</button></div>`;
+  const parents = { add: hasMeds() ? "meds" : "home", camera: hasMeds() ? "meds" : "home", reading: "camera", review: "camera", admin: "analytics", alarm: "home", start: "welcome" };
+  if (parents[view]) return `<div class="flow-footer flow-footer-single"><button class="text-link" data-go="${parents[view]}">${ic("back")} رجوع</button></div>${view === "admin" || view === "analytics" || view === "account" ? moreLinks() : ""}`;
   return "";
 }
 function flowGo(direction) {
-  const index = flowViews.indexOf(view);
+  const index = flowViews.indexOf(flowCurrent());
   if (index < 0) return;
   const target = direction === "next" ? flowViews[index + 1] : flowViews[index - 1];
   if (target) go(target);
 }
 
 function contextBar() {
-  if (view === "intro" || view === "alarm" || view === "roles" || view === "login") return "";
+  if (["intro", "alarm", "roles", "login", "welcome", "start", "camera", "reading"].includes(view)) return "";
   const isAdmin = view === "admin";
   const isSon = !isAdmin && S.role === "son";
   const roleLabel = isAdmin ? "واجهة الأدمن" : isSon ? "واجهة الابن المتابع" : "واجهة الحاج الكبير";
   const roleIcon = isAdmin ? "lock" : isSon ? "heart" : "half";
-  return `<div class="context-bar" aria-label="موقعك الحالي"><div class="context-place"><span class="context-role">${ic(roleIcon)} ${roleLabel}</span><span class="context-divider" aria-hidden="true">/</span><strong>${titles[view] || "دوايا ومواعيدي"}</strong></div><p class="context-hint">${pageHints[view] || "استخدم أزرار السابق والتالي لمتابعة الخطوات."}</p><button class="context-switch" data-go="roles">تبديل الواجهة</button></div>`;
+  return `<div class="context-bar" aria-label="موقعك الحالي"><div class="context-place"><span class="context-role">${ic(roleIcon)} ${roleLabel}</span><span class="context-divider" aria-hidden="true">/</span><strong>${titles[view] || "دوايا ومواعيدي"}</strong></div><p class="context-hint">${pageHints[view] || "استخدم أزرار السابق والتالي لمتابعة الخطوات."}</p></div>`;
 }
 function renderHeader() {
-  const brand = `<a class="brand" href="#login">دوايا ومواعيدي</a>`;
-  if (view === "intro") {
+  const brand = `<a class="brand" href="#${S.started ? homeForRole() : "welcome"}">دوايا ومواعيدي</a>`;
+  if (view === "welcome") {
+    topbar.innerHTML = `${brand}<div class="topbar-center">أهلًا بيك</div>`;
+  } else if (view === "intro") {
     topbar.innerHTML = `${brand}<nav class="topbar-links" aria-label="روابط التعارف"><button data-go="intro">الفكرة</button><button data-role="elder">للمريض</button><button data-role="son">للأسرة</button></nav><button class="start-btn" data-go="roles">ابدأ الآن</button>`;
   } else if (view === "alarm") {
     topbar.innerHTML = `${brand}<span class="alarm-label">${ic("bell")} تنبيه جرعة</span>`;
   } else if (view === "login") {
     topbar.innerHTML = `${brand}<div class="topbar-center">تسجيل الدخول</div>`;
   } else {
-    const action = view === "roles" ? "" : `<button class="start-btn" data-go="roles">تبديل الواجهة</button>`;
-    topbar.innerHTML = `${brand}<div class="topbar-center">${titles[view] || "دوايا ومواعيدي"}</div>${action}`;
+    topbar.innerHTML = `${brand}<div class="topbar-center">${titles[view] || "دوايا ومواعيدي"}</div>`;
   }
 }
 function renderNav() {
@@ -547,17 +713,26 @@ function renderNav() {
   nav.innerHTML = "";
 }
 function render() {
-  stopCam();
+  if (view !== "camera") stopCam();
   renderHeader();
-  app.innerHTML = contextBar() + views[view]() + flowControls();
+  app.innerHTML = demoBanner() + contextBar() + views[view]() + flowControls();
   renderNav();
   bind();
   if (view === "login") initGoogle();
+  if (view === "camera") startCamera();
   window.scrollTo(0, 0);
 }
+
+function demoBanner() {
+  if (!S.demo) return "";
+  return `<div class="demo-banner" role="status">${ic("alert")}<span><strong>وضع تجريبي.</strong> البيانات اللي بتشوفها جاهزة للعرض بس ومش بيانات حقيقية.</span><button class="btn ghost small" data-act="exitdemo">خروج</button></div>`;
+}
+
 function go(v) {
-  if (!views[v]) v = "home";
+  if (!views[v]) v = S.started ? homeForRole() : "welcome";
   const keepEdit = v === "add" && editId !== null;
+  if (v !== "camera") { readError = ""; camError = ""; }
+  if (v !== "camera" && v !== "reading") photo = null;
   view = v;
   if (v === "deleteConfirm") deleteError = "";
   if (v === "admin") {
@@ -576,45 +751,106 @@ function go(v) {
 }
 function stopCam() { stream?.getTracks().forEach(t => t.stop()); stream = null; }
 
-async function shoot() {
+// ===== الكاميرا: ضغطة واحدة = تصوير + قراءة =====
+function attachVideo() {
   const frame = $("#frame");
-  if (!frame) return;
-  if (stream) {
-    const video = frame.querySelector("video");
-    if (!video || !video.videoWidth) { toast("استنى ثانية والكاميرا بتجهز"); return; }
-    const c = document.createElement("canvas");
-    const scale = Math.min(1, 1280 / video.videoWidth);
-    c.width = video.videoWidth * scale;
-    c.height = video.videoHeight * scale;
-    c.getContext("2d").drawImage(video, 0, 0, c.width, c.height);
-    photo = c.toDataURL("image/jpeg", .82);
+  if (!frame || !stream) return;
+  if (frame.querySelector("video")) return;
+  frame.innerHTML = '<video autoplay playsinline muted></video>';
+  const video = frame.querySelector("video");
+  video.srcObject = stream;
+  video.play?.().catch(() => {});
+}
+
+async function startCamera() {
+  if (view !== "camera" || photo || readLoading) return;
+  if (stream) { attachVideo(); return; }
+  if (camBusy) return;
+  camBusy = true;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" }, width: { ideal: 1920 }, height: { ideal: 1440 } }, audio: false });
+    camError = "";
+    attachVideo();
+  } catch {
+    camError = "مش قادرين نفتح الكاميرا. اسمح للمتصفح باستخدام الكاميرا، أو اختار صورة من الهاتف بالزرار اللي تحت.";
+    const box = $("#cam-error");
+    if (box) { box.hidden = false; box.textContent = camError; }
+  } finally { camBusy = false; }
+}
+
+function compressFromVideo(video) {
+  const maxSide = 1600;
+  const scale = Math.min(1, maxSide / Math.max(video.videoWidth, video.videoHeight));
+  const c = document.createElement("canvas");
+  c.width = Math.round(video.videoWidth * scale);
+  c.height = Math.round(video.videoHeight * scale);
+  c.getContext("2d").drawImage(video, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", .82);
+}
+
+async function shoot() {
+  if (readLoading) return;
+  if (!photo) {
+    if (!stream) {
+      await startCamera();
+      if (!stream) { $("#file")?.click(); return; }
+    }
+    const video = $("#frame video");
+    if (!video || !video.videoWidth) {
+      toast("استنى ثانية والكاميرا بتجهز، وبعدين اضغط تاني");
+      return;
+    }
+    photo = compressFromVideo(video);
     stopCam();
-    render();
+  }
+  readPhoto();
+}
+
+async function readPhoto() {
+  if (!photo) { toast("صوّر الروشتة الأول"); return; }
+  if (readLoading) return;
+  readError = "";
+  camError = "";
+  readLoading = true;
+  go("reading");
+  let list = null, failure = "";
+  try {
+    const r = await fetch("/api/prescription", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ image: photo })
+    });
+    let j = {};
+    try { j = await r.json(); } catch { /* non-JSON response */ }
+    if (r.ok && Array.isArray(j.medications) && j.medications.length) list = j.medications;
+    else if (r.status === 503) failure = "خدمة قراءة الروشتة مش مفعّلة على الخادم (GEMINI_API_KEY ناقص). كلّم صاحب التطبيق.";
+    else if (r.status === 400) failure = "الصورة كبيرة أوي أو مش مقروءة. جرّب صورة أقرب وأوضح.";
+    else if (r.status === 401 || r.status === 403) failure = "خدمة القراءة رافضة الطلب. جرّب تاني بعد شوية.";
+    else failure = j.error || "السيرفر مردّش بأدوية واضحة من الصورة دي.";
+  } catch {
+    failure = "مفيش اتصال بالسيرفر. اتأكد من الإنترنت وجرّب تاني.";
+  }
+  readLoading = false;
+  if (!list) {
+    readError = failure;
+    go("camera");
+    toast("مش قادرين نقرا الروشتة — جرّب صورة تانية");
     return;
   }
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
-    frame.innerHTML = '<video autoplay playsinline></video>';
-    const vd = frame.querySelector("video");
-    vd.srcObject = stream;
-    toast("وجّه الكاميرا على الروشتة، وبعدين اضغط التقاط تاني");
-  } catch { $("#file")?.click(); }
-}
-async function readPhoto() {
-  if (!photo) { toast("اختار صورة للروشتة الأول"); return; }
-  go("reading");
-  let list = null, err = null;
-  try {
-    const r = await fetch("/api/prescription", { method: "POST", credentials: "same-origin", headers: { "content-type": "application/json" }, body: JSON.stringify({ image: photo }) });
-    if (r.ok) {
-      const j = await r.json();
-      if (Array.isArray(j.medications) && j.medications.length) list = j.medications;
-      else err = "لم يتم استخراج أدوية واضحة";
-    } else err = "تعذر الاتصال بخدمة قراءة الروشتة";
-  } catch { err = "تعذر الاتصال بخدمة قراءة الروشتة"; }
-  review = (list || clone(S.meds)).map((m, i) => ({ ...m, id: m.id || `review-${i}`, qty: m.qty ?? 30, taken: false }));
+  review = list.map((m, i) => ({
+    id: m.id || `review-${i}`,
+    name: String(m.name || "").trim() || "دواء غير واضح ؟",
+    dose: String(m.dose || "").trim() || "الجرعة ؟",
+    time: String(m.time || "").trim() || "الميعاد ؟",
+    timeShort: m.timeShort || "",
+    qty: Number(m.qty) || 30,
+    taken: false
+  }));
   reviewEdit = null;
-  setTimeout(() => { go("review"); if (err) toast(err + " — عرضنا قائمتك الحالية للمراجعة"); }, 900);
+  photo = null;
+  go("review");
+  toast(`لقينا ${review.length} ${review.length === 1 ? "دواء" : "أدوية"} — راجعها قبل الحفظ`);
 }
 function saveReview() {
   if (!review?.length) { toast("مفيش أدوية للمراجعة"); return; }
@@ -633,8 +869,8 @@ function bind() {
   document.querySelectorAll("[data-filter]").forEach(b => b.onclick = () => { filter = b.dataset.filter; render(); });
   document.querySelectorAll("[data-delappt]").forEach(b => b.onclick = () => { S.appts = S.appts.filter(a => a.id != b.dataset.delappt); save(); render(); toast("اتحذف الموعد"); });
   document.querySelectorAll("[data-role]").forEach(b => b.onclick = async () => {
-    if (!googleUser) { go("login"); return; }
     S.role = b.dataset.role;
+    S.started = true;
     save();
     if (googleCredential) {
       try {
@@ -642,7 +878,9 @@ function bind() {
         if (response.ok) googleUser = { ...googleUser, role: S.role };
       } catch { /* the interface choice is still saved locally */ }
     }
-    go("home");
+    // المريض اللي لسه مفيش عنده أدوية يبدأ من «صوّر الروشتة» بدل رئيسية فاضية.
+    if (S.role === "elder" && !hasMeds()) go(S.demo ? "home" : "start");
+    else go(homeForRole());
   });
   document.querySelectorAll("[data-review-edit]").forEach(b => b.onclick = () => { reviewEdit = +b.dataset.reviewEdit; render(); });
   document.querySelectorAll("[data-review-cancel]").forEach(b => b.onclick = () => { reviewEdit = null; render(); });
@@ -658,6 +896,10 @@ function bind() {
     if (a === "summary") toast("اتبعت ملخص الأسبوع للابن");
     if (a === "savereview") saveReview();
     if (a === "admin-logout") adminLogout();
+    if (a === "demo") enterDemo();
+    if (a === "exitdemo") exitDemo();
+    if (a === "retryread") { if (photo) readPhoto(); else startCamera(); }
+    if (a === "retake") { photo = null; readError = ""; render(); }
     if (a === "delete-account") {
       if (!googleUser) { toast("سجّل الدخول بـ Google أولًا"); go("login"); }
       else go("deleteConfirm");
@@ -724,28 +966,38 @@ function bind() {
 
 $("#file").onchange = e => {
   const f = e.target.files[0];
+  e.target.value = "";
   if (!f) return;
   const img = new Image();
   img.onload = () => {
-    const c = document.createElement("canvas"), scale = Math.min(1, 1280 / img.width);
-    c.width = img.width * scale; c.height = img.height * scale;
+    const maxSide = 1600;
+    const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.width * scale);
+    c.height = Math.round(img.height * scale);
     c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
     photo = c.toDataURL("image/jpeg", .82);
     URL.revokeObjectURL(img.src);
-    render();
+    stopCam();
+    // الصورة المختارة بتتقرا على طول، من غير خطوة زيادة.
+    if (view === "camera") readPhoto();
+    else { go("camera"); readPhoto(); }
   };
+  img.onerror = () => toast("الصورة دي مش مقروءة، جرّب صورة تانية");
   img.src = URL.createObjectURL(f);
 };
 
+const defaultView = () => S.started ? homeForRole() : "welcome";
+
 addEventListener("hashchange", () => {
   const h = location.hash.slice(1);
-  if (!h) { go("login"); return; }
-  if (!views[h]) { go("login"); return; }
+  if (!h) { go(defaultView()); return; }
+  if (!views[h]) { go(defaultView()); return; }
   if (h !== view) go(h);
 });
 const h0 = location.hash.slice(1);
 if (views[h0]) view = h0;
-else if (h0) { view = "login"; location.hash = "login"; }
+else { view = defaultView(); if (h0) location.hash = view; }
 syncRoleToView();
 render();
 if (view === "admin") checkAdminSession();
@@ -761,7 +1013,7 @@ async function restoreGoogleSession() {
     const data = await response.json();
     if (!data.user?.id) return;
     googleUser = data.user;
-    if (view === "login") go("roles");
+    if (view === "login") go(S.role === "elder" && !hasMeds() ? "start" : homeForRole());
     else render();
   } catch { /* no saved session; continue to the Google sign-in button */ }
 }
@@ -792,7 +1044,7 @@ async function initGoogle() {
           googleUser = j.user;
           googleSessionChecked = true;
           toast("تمام، دخلت بحساب Google");
-          go("roles");
+          go(S.role === "elder" && !hasMeds() ? "start" : homeForRole());
         } catch { toast("تعذر تسجيل الدخول بـGoogle، جرّب تاني"); }
       } });
       googleInit = true;
