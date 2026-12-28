@@ -140,7 +140,13 @@ S.started = Boolean(S.started);
 S.notified = S.notified && typeof S.notified === "object" ? S.notified : {};
 if (!["elder", "son"].includes(S.role)) S.role = "elder";
 
-const save = () => localStorage.setItem("dawaya", JSON.stringify(S));
+const save = () => {
+  localStorage.setItem("dawaya", JSON.stringify(S));
+  if (typeof syncPushSubscription === "function") {
+    clearTimeout(pushSyncTimer);
+    pushSyncTimer = setTimeout(() => syncPushSubscription(), 1200);
+  }
+};
 let view = "welcome";
 let googleUser = null;
 let googleCredential = null;
@@ -258,12 +264,122 @@ function speak(text) {
 // ===== التنبيهات حسب ميعاد الجرعة اللي كتبته =====
 let reminder = null;
 let reminderTimer = null;
+let pushSyncTimer = null;
+
+function urlBase64ToUint8Array(base64String) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const raw = atob(base64);
+  const out = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+  return out;
+}
+
+function buildPushSchedule() {
+  const out = [];
+  if (!Array.isArray(S?.meds)) return out;
+  for (const m of S.meds) {
+    for (const slot of doseSlots(m)) {
+      out.push({
+        medId: String(m.id ?? ""),
+        name: String(m.name || "").trim(),
+        dose: String(m.dose || "").trim(),
+        minutes: slotMinutes(slot),
+        label: fmtSlot(slot)
+      });
+    }
+  }
+  return out;
+}
+
+async function subscribePush(force = false) {
+  if (!location.protocol.startsWith("http")) return false;
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return false;
+  if (!("Notification" in window) || Notification.permission !== "granted") return false;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) {
+      const cfg = await fetch("/api/push", { credentials: "same-origin" }).then(r => r.json());
+      if (!cfg?.publicKey) return false;
+      sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(cfg.publicKey)
+      });
+    } else if (!force) {
+      return await syncPushSubscription(sub);
+    }
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const res = await fetch("/api/push", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "subscribe",
+        subscription: sub.toJSON(),
+        tz,
+        userId: googleUser?.id || "",
+        schedule: buildPushSchedule()
+      })
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function syncPushSubscription(existingSub = null) {
+  if (!location.protocol.startsWith("http")) return false;
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return false;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = existingSub || await reg.pushManager.getSubscription();
+    if (!sub) return false;
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const res = await fetch("/api/push", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "sync",
+        endpoint: sub.endpoint,
+        tz,
+        userId: googleUser?.id || "",
+        schedule: buildPushSchedule()
+      })
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function unsubscribePush() {
+  if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (!sub) return;
+    await fetch("/api/push", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "unsubscribe", endpoint: sub.endpoint })
+    });
+    await sub.unsubscribe();
+  } catch { /* ignore */ }
+}
+
 async function ensureNotifyPermission() {
   try {
     if (!("Notification" in window)) return;
-    if (Notification.permission !== "default") return;
-    const p = await Notification.requestPermission();
-    if (p === "granted") toast("التنبيهات اتعملت — هتوصلك في ميعاد كل جرعة");
+    if (Notification.permission === "default") {
+      const p = await Notification.requestPermission();
+      if (p === "granted") toast("التنبيهات اتعملت — هتوصلك في ميعاد كل جرعة حتى لو الصفحة مقفولة");
+    }
+    if (Notification.permission === "granted") {
+      await subscribePush();
+    }
   } catch { /* notifications غير متاحة في المتصفح ده */ }
 }
 async function sendNotify(title, body) {
@@ -962,11 +1078,41 @@ function renderNav() {
   nav.style.display = "none";
   nav.innerHTML = "";
 }
+// ===== تثبيت التطبيق (PWA Install Prompt) =====
+let deferredInstallPrompt = null;
+const INSTALL_DISMISSED_KEY = "dawaya_install_dismissed";
+const isStandalone = () =>
+  (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) ||
+  window.navigator.standalone === true;
+const isIOS = () => /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+function installBanner() {
+  if (isStandalone()) return "";
+  try { if (localStorage.getItem(INSTALL_DISMISSED_KEY) === "1") return ""; } catch {}
+  if (deferredInstallPrompt) {
+    return `<div class="install-banner" role="region" aria-label="تثبيت التطبيق"><div class="install-icon">${ic("pill")}</div><div class="install-text"><strong>حمّل دوايا ومواعيدي كتطبيق</strong><p>عشان يفتح بسرعة وتوصلك التنبيهات في ميعادها حتى لو قفلت المتصفح.</p></div><button class="btn primary small" data-act="install-app">حمّل التطبيق</button><button class="text-link" data-act="dismiss-install" aria-label="إغلاق">بعدين</button></div>`;
+  }
+  if (isIOS()) {
+    return `<div class="install-banner" role="region" aria-label="تثبيت التطبيق"><div class="install-icon">${ic("pill")}</div><div class="install-text"><strong>ثبّت التطبيق على الآيفون</strong><p>اضغط زر المشاركة ثم <strong>إضافة إلى الشاشة الرئيسية</strong>.</p></div><button class="text-link" data-act="dismiss-install" aria-label="إغلاق">تمام</button></div>`;
+  }
+  return "";
+}
+addEventListener("beforeinstallprompt", e => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  if (view !== "camera") render();
+});
+addEventListener("appinstalled", () => {
+  deferredInstallPrompt = null;
+  try { localStorage.setItem(INSTALL_DISMISSED_KEY, "1"); } catch {}
+  toast("تمام، التطبيق اتثبت على جهازك");
+  if (view !== "camera") render();
+});
+
 function render() {
   if (view !== "camera") stopCam();
   destroyTimePickers(); // هدم الـ picker القديم قبل إعادة بناء الواجهة عشان مايبقاش فيه نماذج فضية
   renderHeader();
-  app.innerHTML = demoBanner() + reminderBanner() + contextBar() + views[view]() + flowControls();
+  app.innerHTML = installBanner() + demoBanner() + reminderBanner() + contextBar() + views[view]() + flowControls();
   renderNav();
   bind();
   if (view === "login") initGoogle();
@@ -1187,6 +1333,21 @@ function bind() {
     if (a === "retryread") { if (photo) readPhoto(); else startCamera(); }
     if (a === "retake") { photo = null; readError = ""; render(); }
     if (a === "testnotify") await testNotify(m);
+    if (a === "install-app") {
+      if (deferredInstallPrompt) {
+        deferredInstallPrompt.prompt();
+        const choice = await deferredInstallPrompt.userChoice.catch(() => null);
+        if (choice?.outcome === "accepted") {
+          toast("تمام، بنثبّت التطبيق دلوقتي");
+        }
+        deferredInstallPrompt = null;
+        render();
+      }
+    }
+    if (a === "dismiss-install") {
+      try { localStorage.setItem(INSTALL_DISMISSED_KEY, "1"); } catch {}
+      render();
+    }
     if (a === "dismiss-reminder") { reminder = null; render(); }
     if (a === "reminder-taken") {
       const rm = S.meds.find(x => x.id === reminder?.medId);
@@ -1323,7 +1484,9 @@ render();
 if (view === "admin") checkAdminSession();
 else restoreGoogleSession();
 startReminderLoop();
-if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => {});
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  navigator.serviceWorker.register("sw.js").then(() => syncPushSubscription()).catch(() => {});
+}
 
 async function restoreGoogleSession() {
   if (googleSessionChecked) return;
