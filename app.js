@@ -34,9 +34,9 @@ const clone = value => JSON.parse(JSON.stringify(value));
 // بيانات العرض التجريبي — بتظهر بعلامة واضحة في «الوضع التجريبي» فقط، ومش بتتحفظ لمستخدم جديد.
 const demoData = {
   meds: [
-    { id: 1, name: "أماريل 2 مجم", dose: "قرص واحد قبل الفطار", time: "9:00 صباحًا", timeShort: "9:00 ص", qty: 12, taken: false, repeat: "كل يوم" },
-    { id: 2, name: "فيتامين د 1000 وحدة", dose: "كبسولة واحدة", time: "2:00 ظهرًا", timeShort: "2:00 م", qty: 6, taken: true, repeat: "كل يوم" },
-    { id: 3, name: "كونكور 5 مجم", dose: "قرص واحد بعد الأكل", time: "8:00 مساءً", timeShort: "8:00 م", qty: 18, taken: false, repeat: "كل يوم" }
+    { id: 1, name: "أماريل 2 مجم", dose: "قرص واحد قبل الفطار", times: [{ id: "d1t1", time: "09:00", period: "صباحًا" }], qty: 12, repeat: "كل يوم" },
+    { id: 2, name: "فيتامين د 1000 وحدة", dose: "كبسولة واحدة", times: [{ id: "d2t1", time: "14:00", period: "ظهرًا" }], qty: 6, repeat: "كل يوم", doneToday: true },
+    { id: 3, name: "كونكور 5 مجم", dose: "قرص واحد بعد الأكل", times: [{ id: "d3t1", time: "20:00", period: "مساءً" }], qty: 18, repeat: "كل يوم" }
   ],
   appts: [
     { id: 1, title: "دكتور القلب", when: "بكرة 6:00 مساءً", day: "بكرة", time: "6:00 م", place: "عيادة الدق", status: "القادم" },
@@ -46,7 +46,7 @@ const demoData = {
   weekly: [100, 93, 100, 71, 100, 86, 100]
 };
 
-const STATE_VERSION = 2;
+const STATE_VERSION = 3;
 const blankState = () => ({
   v: STATE_VERSION,
   meds: [],
@@ -54,20 +54,90 @@ const blankState = () => ({
   weekly: [0, 0, 0, 0, 0, 0, 0],
   role: "elder",
   demo: false,
-  started: false
+  started: false,
+  notified: {}
 });
+
+function todayKey(d = new Date()) {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+// التاريخ يرجع فهرس أسبوع السبت → الجمعة زي الرسم اللي في التحليلات.
+function dayIndexOf(date) {
+  const d = new Date(date + "T00:00:00");
+  return (d.getDay() + 1) % 7;
+}
+// تحويل كتابة الميعاد العربي ("9:00 صباحًا"، "2:00 ظهرًا"، "8:00 م") ل صيغة داخلية.
+function parseTimeText(text) {
+  const t = String(text || "").trim();
+  const m = t.match(/(\d{1,2})(?::(\d{2}))?/);
+  if (!m) return null;
+  const hh = String(+m[1]).padStart(2, "0");
+  const mm = m[2] || "00";
+  let period = "صباحًا";
+  if (t.includes("مساء") || t.trim().endsWith("م")) period = "مساءً";
+  else if (t.includes("ظهر")) period = "ظهرًا";
+  else if (t.includes("صباح") || t.trim().endsWith("ص")) period = "صباحًا";
+  // لو كتب وقت 24 ساعة من غير كلمة (مثلاً 20:00)، نعتبره مساء.
+  if (+m[1] >= 12 && period === "صباحًا" && !t.includes("صباح")) period = "مساءً";
+  return { hh, mm, hhmm: `${hh}:${mm}`, period };
+}
+// تحويل الـ slot ل دقائق من فجر اليوم (عشان نقارن مع وقت النظام).
+function slotMinutes(slot) {
+  const parts = String(slot.time || "09:00").split(":").map(Number);
+  let h = Number(parts[0]) || 0;
+  const minutes = Number(parts[1]) || 0;
+  if ((slot.period === "مساءً" || slot.period === "ظهرًا") && h < 12) h += 12;
+  return h * 60 + minutes;
+}
+// عرض الـ slot بطريقة سهلة ("9:00 ص"، "2:00 م").
+function fmtSlot(slot) {
+  const mins = slotMinutes(slot);
+  const h12 = Math.floor(mins / 60) % 12 || 12;
+  return `${h12}:${String(mins % 60).padStart(2, "0")} ${slot.period === "صباحًا" ? "ص" : "م"}`;
+}
+const doseSlots = m => Array.isArray(m.times) ? m.times : [];
+const takenKey = (date, slot) => `${date}|${slot.time}|${slot.period}`;
+const isTaken = (m, slot, date) => Boolean(m.takenTimes && m.takenTimes[takenKey(date, slot)]);
+const slotsTaken = (m, date) => doseSlots(m).filter(s => isTaken(m, s, date)).length;
+// الجرعة الجاية للدواء: الميعاد الجاي اللي لسه متاخدش النهاردة، أو الأول لو فاته.
+function nextDose(m, now = new Date()) {
+  const slots = doseSlots(m);
+  if (!slots.length) return null;
+  const date = todayKey(now);
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const sorted = [...slots].sort((a, b) => slotMinutes(a) - slotMinutes(b));
+  const upcoming = sorted.filter(s => !isTaken(m, s, date) && slotMinutes(s) >= nowMin);
+  if (upcoming.length) return { slot: upcoming[0], missed: false };
+  const missed = sorted.filter(s => !isTaken(m, s, date));
+  if (missed.length) return { slot: missed[0], missed: true };
+  return null; // كل جرعات النهاردة اتأكدت
+}
+// تحويل بيانات قديمة (v2) فيها وقت واحد لكل دواء ل الصيغة الجديدة اللي فيها مياعات متعددة.
+function migrateState(data) {
+  const s = { ...blankState(), ...data };
+  if (!Array.isArray(s.meds)) s.meds = [];
+  s.meds = s.meds.map(m => {
+    if (Array.isArray(m.times) && m.times.length) {
+      return { ...m, times: m.times.map((t, i) => ({ id: t.id || `${m.id}-t${i}`, time: String(t.time || "").slice(0, 5), period: t.period || "صباحًا" })), takenTimes: m.takenTimes || {} };
+    }
+    const parsed = parseTimeText(m.time);
+    return { ...m, times: parsed ? [{ id: `${m.id}-t1`, time: parsed.hhmm, period: parsed.period }] : [], takenTimes: {} };
+  });
+  return s;
+}
 
 let S;
 try {
   const saved = JSON.parse(localStorage.getItem("dawaya"));
   // أي بيانات قديمة (v1) كانت بيانات عرض، فبنا نبدأ بحساب نضيف بدل ما نعرض أدوية مش بتاعة المستخدم.
-  S = saved && saved.v === STATE_VERSION ? { ...blankState(), ...saved } : blankState();
+  S = saved && saved.v === STATE_VERSION ? { ...blankState(), ...saved } : saved && saved.v === 2 ? migrateState(saved) : blankState();
 } catch { S = blankState(); }
 S.meds = Array.isArray(S.meds) ? S.meds : [];
 S.appts = Array.isArray(S.appts) ? S.appts : [];
 S.weekly = Array.isArray(S.weekly) && S.weekly.length === 7 ? S.weekly : blankState().weekly;
 S.demo = Boolean(S.demo);
 S.started = Boolean(S.started);
+S.notified = S.notified && typeof S.notified === "object" ? S.notified : {};
 if (!["elder", "son"].includes(S.role)) S.role = "elder";
 
 const save = () => localStorage.setItem("dawaya", JSON.stringify(S));
@@ -98,10 +168,21 @@ let ocrCheck = null;
 let camError = "";
 let camBusy = false;
 
-const emptyMed = { id: 0, name: "مفيش أدوية محفوظة", dose: "ضيف دواء للبدء", time: "—", timeShort: "—", qty: 0, taken: false };
+const emptyMed = { id: 0, name: "مفيش أدوية محفوظة", dose: "ضيف دواء للبدء", times: [], time: "—", timeShort: "—", qty: 0, takenTimes: {} };
 const hasMeds = () => Array.isArray(S.meds) && S.meds.length > 0;
-const next = () => S.meds.find(m => !m.taken) || S.meds[0] || emptyMed;
-const shortTime = m => m.timeShort || String(m.time || "—").replace("صباحًا", "ص").replace("مساءً", "م").replace("ظهرًا", "م").replace(/\s+/g, " ").trim();
+// الدواء اللي جيته الجرعة الجاية الأقرب (بيتعامل مع مياعات متعددة).
+const next = () => {
+  if (!hasMeds()) return emptyMed;
+  const withDose = S.meds.map(m => ({ m, d: nextDose(m) })).filter(x => x.d);
+  if (!withDose.length) return S.meds[0];
+  const soonest = withDose.sort((a, b) => slotMinutes(a.d.slot) - slotMinutes(b.d.slot))[0];
+  return soonest.m;
+};
+const shortTime = m => {
+  const slots = doseSlots(m);
+  if (slots.length) return slots.slice().sort((a, b) => slotMinutes(a) - slotMinutes(b)).map(fmtSlot).join(" · ");
+  return String(m.time || "—").replace("صباحًا", "ص").replace("مساءً", "م").replace("ظهرًا", "م").replace(/\s+/g, " ").trim();
+};
 const unit = m => /كبسول/i.test(m.dose || "") ? "كبسولات" : "قرص";
 
 function enterDemo() {
@@ -110,6 +191,13 @@ function enterDemo() {
   S.meds = clone(demoData.meds);
   S.appts = clone(demoData.appts);
   S.weekly = clone(demoData.weekly);
+  const date = todayKey();
+  S.meds.forEach(m => {
+    m.takenTimes = {};
+    if (m.doneToday) doseSlots(m).forEach(s => { m.takenTimes[takenKey(date, s)] = true; });
+    delete m.doneToday;
+  });
+  updateTodayAdherence();
   save();
   go("home");
   toast("الوضع التجريبي شغال — البيانات دي للعرض بس");
@@ -129,7 +217,19 @@ function exitDemo() {
 function weekly() {
   const values = S.weekly.length === 7 ? S.weekly.map(Number) : blankState().weekly;
   const avg = Math.round(values.reduce((a, b) => a + b, 0) / values.length);
-  return { values, avg, taken: S.meds.filter(m => m.taken).length, missed: S.meds.filter(m => !m.taken).length };
+  const date = todayKey();
+  const total = S.meds.reduce((n, m) => n + doseSlots(m).length, 0);
+  const taken = S.meds.reduce((n, m) => n + slotsTaken(m, date), 0);
+  return { values, avg, taken, missed: Math.max(0, total - taken) };
+}
+// تحفظ نسبة التزام النهاردة في الـ weekly بعد كل تأكيد جرعة.
+function updateTodayAdherence() {
+  const date = todayKey();
+  const total = S.meds.reduce((n, m) => n + doseSlots(m).length, 0);
+  if (!total) return;
+  const taken = S.meds.reduce((n, m) => n + slotsTaken(m, date), 0);
+  S.weekly[dayIndexOf(date)] = Math.round((taken / total) * 100);
+  save();
 }
 function filterAppts() {
   const list = S.appts || [];
@@ -154,6 +254,69 @@ function speak(text) {
     speechSynthesis.speak(u);
   } catch { toast("التنبيه الصوتي مش متاح في المتصفح ده"); }
 }
+
+// ===== التنبيهات حسب ميعاد الجرعة اللي كتبته =====
+let reminder = null;
+let reminderTimer = null;
+async function ensureNotifyPermission() {
+  try {
+    if (!("Notification" in window)) return;
+    if (Notification.permission !== "default") return;
+    const p = await Notification.requestPermission();
+    if (p === "granted") toast("التنبيهات اتعملت — هتوصلك في ميعاد كل جرعة");
+  } catch { /* notifications غير متاحة في المتصفح ده */ }
+}
+async function sendNotify(title, body) {
+  try {
+    const icon = `${location.origin}/icon-192.png`;
+    if ("Notification" in window && Notification.permission === "granted") {
+      new Notification(title, { body, icon, tag: "dawaya-reminder" });
+      return true;
+    }
+    const reg = await navigator.serviceWorker?.getRegistration();
+    if (reg) { await reg.showNotification(title, { body, icon, tag: "dawaya-reminder" }); return true; }
+  } catch { /* تجاهل أخطاء التنبيه — الواجهة بتشتغل عادي */ }
+  return false;
+}
+async function testNotify(m) {
+  await ensureNotifyPermission();
+  if (!("Notification" in window) || Notification.permission !== "granted") { toast("اقبل التنبيهات في المتصفح عشان توصلك"); return; }
+  const d = nextDose(m);
+  sendNotify(`تنبيه دواء ${m.name || ""}`.trim(), `${d ? fmtSlot(d.slot) : shortTime(m)} — ${m.dose || ""}`);
+  toast("التنبيه وصل — هيتعمل تلقائي في ميعاد كل جرعة");
+}
+// الفحص الدوري: كل 30 ثانية بنشوف لو فيه ميعاد جرعة قريب (في دقيقتين) ومتاخدش.
+function checkReminders(now = new Date()) {
+  if (!hasMeds()) return;
+  const date = todayKey(now);
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  for (const m of S.meds) {
+    for (const slot of doseSlots(m)) {
+      const key = `${m.id}|${takenKey(date, slot)}`;
+      if (S.notified?.[key]) continue;
+      if (isTaken(m, slot, date)) continue;
+      if (Math.abs(nowMin - slotMinutes(slot)) <= 2) {
+        S.notified = S.notified || {};
+        S.notified[key] = true;
+        save();
+        sendNotify(`وقت دواء ${m.name}`, `${fmtSlot(slot)} — ${m.dose}`);
+        speak(`وقت دواء ${m.name}. ${m.dose}. الساعة ${fmtSlot(slot)}`);
+        reminder = { medId: m.id, name: m.name, dose: m.dose, time: fmtSlot(slot) };
+        // الكاميرا مفتوحة؟ ما نبصلش render عشان ما نوقفش التصوير.
+        if (view !== "camera") render();
+      }
+    }
+  }
+}
+function startReminderLoop() {
+  if (reminderTimer) return;
+  checkReminders();
+  reminderTimer = setInterval(() => checkReminders(), 30000);
+}
+function reminderBanner() {
+  if (!reminder) return "";
+  return `<div class="reminder-banner" role="alert"><div class="reminder-icon">${ic("bell")}</div><div><strong>تذكير بوقت الدواء</strong><p>${esc(reminder.name)} — ${esc(reminder.time)}</p></div><button class="btn primary small" data-act="reminder-taken">✓ أخدته</button><button class="text-link" data-act="dismiss-reminder">تذكير تاني بعدين</button></div>`;
+}
 function badge(text, tone = "blue") { return `<span class="badge ${tone}">${text}</span>`; }
 function hero(title, description, actions = "", extra = "") {
   return `<div class="split-copy"><h1 class="hero-title">${title}</h1><p class="hero-desc">${description}</p>${actions ? `<div class="actions">${actions}</div>` : ""}${extra}</div>`;
@@ -161,11 +324,13 @@ function hero(title, description, actions = "", extra = "") {
 function split(copy, visual, cls = "") { return `<section class="view ${cls}"><div class="split">${copy}<div class="split-visual">${visual}</div></div></section>`; }
 
 function nextCard(m, intro = false) {
+  const d = nextDose(m);
+  const slot = d?.slot;
   return `<article class="card next-card">
-    <div class="next-card-top">${badge(`${ic("clock")} الجرعة القادمة`, "peach")}<strong class="time-strong">${esc(shortTime(m))}</strong></div>
+    <div class="next-card-top">${badge(`${ic("clock")} ${d?.missed ? "جرعة متخطية" : "الجرعة القادمة"}`, d?.missed ? "blue" : "peach")}<strong class="time-strong">${slot ? esc(fmtSlot(slot)) : esc(shortTime(m))}</strong></div>
     <h2 class="med-title">${esc(m.name)}</h2>
     <p class="med-dose">${esc(m.dose)}</p>
-    <button class="btn primary take-btn" data-act="taken" ${m.taken ? "disabled" : ""}>${m.taken ? "✓ أخدته" : intro ? "✓ أخذت الجرعة" : "✓ أخدته"}</button>
+    <button class="btn primary take-btn" data-act="taken" ${d ? "" : "disabled"}>${d ? (d.missed ? "✓ أخدته متأخر" : "✓ أخدته") : "✓ اتاخدت كل الجرعات"}</button>
     <p class="last-confirm">آخر جرعة اتأكدت إمبارح 9:12 م</p>
   </article>`;
 }
@@ -260,7 +425,11 @@ function allDoneCard() {
 function vElder() {
   const m = next();
   const a = S.appts[0];
-  const allTaken = S.meds.length > 0 && S.meds.every(x => x.taken);
+  const date = todayKey();
+  const allTaken = S.meds.length > 0 && S.meds.every(x => {
+    const slots = doseSlots(x);
+    return !slots.length || slots.every(s => isTaken(x, s, date));
+  });
   if (allTaken) {
     const doneCopy = hero(
       "خلصت جرعات النهاردة،<br>برافو عليك.",
@@ -317,10 +486,13 @@ function vRoles() {
 }
 
 function medCard(m) {
+  const slots = doseSlots(m).slice().sort((a, b) => slotMinutes(a) - slotMinutes(b));
+  const date = todayKey();
+  const allTaken = slots.length > 0 && slots.every(s => isTaken(m, s, date));
   return `<article class="card med-card">
-    <div class="med-avatar ${m.taken ? "blue" : "peach"}">${ic(m.taken ? "check" : "half")}</div>
-    <div class="med-info"><h3>${esc(m.name)}</h3><p>${esc(m.dose)}</p></div>
-    <div class="med-meta"><strong>${esc(shortTime(m))}</strong><span>باقي ${Number(m.qty) || 0} ${unit(m)}</span>${badge(m.taken ? "تم" : "القادم", m.taken ? "blue" : "peach")}</div>
+    <div class="med-avatar ${allTaken ? "blue" : "peach"}">${ic(allTaken ? "check" : "half")}</div>
+    <div class="med-info"><h3>${esc(m.name)}</h3><p>${esc(m.dose)}</p>${slots.map(s => badge(esc(fmtSlot(s)), allTaken ? "blue" : "peach")).join("")}</div>
+    <div class="med-meta"><strong>${esc(shortTime(m))}</strong><span>باقي ${Number(m.qty) || 0} ${unit(m)}</span>${badge(allTaken ? "تم" : "القادم", allTaken ? "blue" : "peach")}</div>
     <button class="edit-icon" data-edit="${esc(m.id)}" aria-label="تعديل ${esc(m.name)}" title="تعديل">${ic("edit")}</button>
   </article>`;
 }
@@ -334,12 +506,31 @@ function vMeds() {
   return split(copy, `<div class="med-list">${S.meds.map(medCard).join("") || `<div class="card empty-state"><p>لسه مفيش أدوية مضافة.</p><button class="btn primary" data-go="camera">${ic("cam")} صوّر الروشتة</button><button class="btn secondary" data-go="add">${ic("plus")} ضيف دواء بنفسي</button></div>`}</div>`, "meds-view");
 }
 
+let doseTimes = null;
+const emptyDose = { time: "09:00", period: "صباحًا" };
+const PERIOD_OPTIONS = ["صباحًا", "ظهرًا", "مساءً"];
+function medTimesForForm(m = {}) {
+  const slots = doseSlots(m);
+  if (slots.length) return slots.map(s => ({ time: s.time, period: s.period }));
+  const parsed = parseTimeText(m.time);
+  return [parsed ? { time: parsed.hhmm, period: parsed.period } : { ...emptyDose }];
+}
 function medForm(m = {}) {
+  if (!doseTimes) doseTimes = medTimesForForm(m);
   const selected = (value, current) => value === (current || "كل يوم") ? "selected" : "";
   return `<form id="medform" class="med-form">
     <label>اسم الدواء<input name="name" required value="${esc(m.name || "")}" placeholder="كونكور 5 مجم"></label>
     <label>الجرعة<input name="dose" required value="${esc(m.dose || "")}" placeholder="قرص واحد بعد الأكل"></label>
-    <label>الميعاد<input name="time" required value="${esc(m.time || "")}" placeholder="8:00 مساءً"></label>
+    <div class="times-block">
+      <div class="times-head"><label>مواعيد الجرعة</label><button type="button" class="text-link" data-act="add-time">+ ضيف ميعاد تاني</button></div>
+      <div class="time-rows">${doseTimes.map((d, i) => `
+        <div class="time-row" data-idx="${i}">
+          <label class="time-label">الميعاد<input type="time" name="time${i}" value="${esc(d.time)}"></label>
+          <div class="period-toggle" role="group" aria-label="فترة الجرعة">${PERIOD_OPTIONS.map(p => `<button type="button" data-period-idx="${i}" data-period="${p}" class="${d.period === p ? "on" : ""}">${p}</button>`).join("")}</div>
+          <button type="button" class="del-time" data-act="del-time" data-idx="${i}" aria-label="حذف الميعاد" title="حذف الميعاد" ${doseTimes.length > 1 ? "" : "disabled"}>${ic("trash")}</button>
+        </div>`).join("")}</div>
+      <p class="times-hint">اختر الميعاد وحدد صباحًا أو ظهرًا أو مساءً. تقدر تضيف أكتر من ميعاد للدواء الواحد، والتنبيه هيجِي في كل ميعاد.</p>
+    </div>
     <div class="form-row">
       <label>الأيام<select name="repeat">${["كل يوم", "يوم ويوم", "مرة في الأسبوع"].map(o => `<option ${selected(o, m.repeat)}>${o}</option>`).join("")}</select></label>
       <label>الكمية الباقية<input name="qty" type="number" min="0" value="${esc(m.qty ?? 30)}"></label>
@@ -350,14 +541,14 @@ function medForm(m = {}) {
   </form>`;
 }
 function vAdd() {
-  const m = S.meds.find(x => x.id === editId) || S.meds.find(x => !x.taken) || {};
+  const m = S.meds.find(x => x.id === editId) || S.meds.find(x => nextDose(x)) || {};
   const copy = hero(
     editId ? "عدّل الدواء<br> خطوة خطوة." : "ضيف دواءك<br> خطوة خطوة.",
     "اكتب التفاصيل، وشوف معاينة التنبيه قبل ما تحفظ.",
     "",
     medForm(m)
   );
-  const preview = `<article class="card preview-card"><span class="badge blue">معاينة التنبيه</span><strong class="preview-time">${esc(shortTime(m))}</strong><h2 class="med-title">${esc(m.name || "اسم الدواء")}</h2><p class="med-dose">${esc(m.dose || "الجرعة")}</p><button class="btn secondary" data-act="voice">${ic("vol")} اسمع التنبيه</button><p class="preview-status"><span class="status-dot"></span> التنبيه الصوتي شغال</p></article>`;
+  const preview = `<article class="card preview-card"><span class="badge blue">معاينة التنبيه</span><strong class="preview-time">${esc(shortTime(m))}</strong><h2 class="med-title">${esc(m.name || "اسم الدواء")}</h2><p class="med-dose">${esc(m.dose || "الجرعة")}</p>${doseTimes && doseTimes.length ? `<div class="preview-times">${doseTimes.map(d => badge(fmtSlot({ time: d.time, period: d.period }), "peach")).join("")}</div>` : ""}<button class="btn secondary" data-act="voice">${ic("vol")} اسمع التنبيه</button><button class="btn secondary" data-act="testnotify">${ic("bell")} جرّب التنبيه</button><p class="preview-status"><span class="status-dot"></span> التنبيه بيجي أوتوماتيك في ميعاد كل جرعة</p></article>`;
   return split(copy, preview, "add-view");
 }
 
@@ -633,15 +824,15 @@ async function deleteAccount(confirmation) {
 
 function vAnalytics() {
   const w = weekly();
-  const done = S.meds.filter(m => m.taken).length;
-  const left = S.meds.length - done;
+  const done = w.taken;
+  const left = w.missed;
   const copy = hero("الالتزام الأسبوع<br> باين على طول.", hasMeds() ? `متوسط الأسبوع ${w.avg}%، وفيه ${done} جرعة متأكدة و${left} لسه.` : "لسه مفيش أدوية محفوظة، فأول ما تضيفها هتبان نسبة الالتزام هنا.", `<button class="btn primary" data-act="summary">${ic("bell")} ابعت ملخص للابن</button><button class="btn secondary" data-go="${S.role === "son" ? "son" : "home"}">رجوع ${S.role === "son" ? "لوحة الابن" : "الرئيسية"}</button>`, `<div class="hero-badges">${badge(`${done} جرعة تمت`, "blue")}${badge(`${left} جرعة لسه`, "peach")}</div>`);
   return split(copy, `<article class="card chart-card"><h2>الالتزام من السبت للجمعة</h2>${chart()}</article>`, "analytics-view");
 }
 
 function vAlarm() {
   const m = next();
-  return `<section class="view alarm-view"><div class="alarm-symbol">${ic("half")}</div><h1>ميعاد الدواء</h1><article class="card alarm-card"><h2 class="med-title">${esc(m.name)}</h2><p class="med-dose">${esc(m.dose)}</p><strong class="alarm-time">${esc(m.time)}</strong></article><div class="actions"><button class="btn secondary" data-act="voice">${ic("vol")} اسمع اسم الدواء</button><button class="btn primary" data-act="alarmtaken">أخذت الدواء الآن ✓</button></div></section>`;
+  return `<section class="view alarm-view"><div class="alarm-symbol">${ic("half")}</div><h1>ميعاد الدواء</h1><article class="card alarm-card"><h2 class="med-title">${esc(m.name)}</h2><p class="med-dose">${esc(m.dose)}</p><strong class="alarm-time">${esc(shortTime(m))}</strong></article><div class="actions"><button class="btn secondary" data-act="voice">${ic("vol")} اسمع اسم الدواء</button><button class="btn primary" data-act="alarmtaken">أخذت الدواء الآن ✓</button></div></section>`;
 }
 
 const views = { welcome: vWelcome, start: vStart, login: vLogin, intro: vIntro, home: vHome, elder: vElder, roles: vRoles, meds: vMeds, add: vAdd, appts: vAppts, camera: vCamera, reading: vReading, review: vReview, son: vSon, admin: vAdmin, analytics: vAnalytics, account: vAccount, deleteConfirm: vDeleteConfirm, alarm: vAlarm };
@@ -735,7 +926,7 @@ function renderNav() {
 function render() {
   if (view !== "camera") stopCam();
   renderHeader();
-  app.innerHTML = demoBanner() + contextBar() + views[view]() + flowControls();
+  app.innerHTML = demoBanner() + reminderBanner() + contextBar() + views[view]() + flowControls();
   renderNav();
   bind();
   if (view === "login") initGoogle();
@@ -764,7 +955,7 @@ function go(v) {
     adminError = "";
   }
   syncRoleToView();
-  if (!keepEdit) editId = null;
+  if (!keepEdit) { editId = null; doseTimes = null; }
   if (location.hash.slice(1) !== v) location.hash = v;
   render();
   if (v === "admin") checkAdminSession();
@@ -885,7 +1076,20 @@ async function readPhoto() {
 }
 function saveReview() {
   if (!review?.length) { toast("مفيش أدوية للمراجعة"); return; }
-  S.meds = review.map((m, i) => ({ ...m, id: m.id || Date.now() + i, name: String(m.name || "").trim() || "دواء", dose: String(m.dose || "").trim() || "الجرعة", time: String(m.time || "").trim() || "—", timeShort: m.timeShort || shortTime(m), qty: Number(m.qty) || 0, taken: false }));
+  S.meds = review.map((m, i) => {
+    const parsed = parseTimeText(m.time);
+    return {
+      ...m,
+      id: m.id || Date.now() + i,
+      name: String(m.name || "").trim() || "دواء",
+      dose: String(m.dose || "").trim() || "الجرعة",
+      time: String(m.time || "").trim() || "—",
+      times: Array.isArray(m.times) && m.times.length ? m.times : (parsed ? [{ id: `rv-${i}-t1`, time: parsed.hhmm, period: parsed.period }] : []),
+      timeShort: m.timeShort || shortTime(m),
+      qty: Number(m.qty) || 0,
+      takenTimes: {}
+    };
+  });
   review = null;
   reviewEdit = null;
   save();
@@ -896,7 +1100,7 @@ function saveReview() {
 function bind() {
   document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go));
   document.querySelectorAll("[data-flow]").forEach(b => b.onclick = () => flowGo(b.dataset.flow));
-  document.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => { editId = +b.dataset.edit; go("add"); });
+  document.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => { editId = +b.dataset.edit; doseTimes = null; go("add"); });
   document.querySelectorAll("[data-filter]").forEach(b => b.onclick = () => { filter = b.dataset.filter; render(); });
   document.querySelectorAll("[data-delappt]").forEach(b => b.onclick = () => { S.appts = S.appts.filter(a => a.id != b.dataset.delappt); save(); render(); toast("اتحذف الموعد"); });
   document.querySelectorAll("[data-role]").forEach(b => b.onclick = async () => {
@@ -915,15 +1119,25 @@ function bind() {
   });
   document.querySelectorAll("[data-review-edit]").forEach(b => b.onclick = () => { reviewEdit = +b.dataset.reviewEdit; render(); });
   document.querySelectorAll("[data-review-cancel]").forEach(b => b.onclick = () => { reviewEdit = null; render(); });
-  document.querySelectorAll("[data-act]").forEach(b => b.onclick = () => {
+  document.querySelectorAll("[data-act]").forEach(b => b.onclick = async () => {
     const a = b.dataset.act, m = next();
     if (a === "taken" || a === "alarmtaken") {
-      if (m.id) { m.taken = true; m.qty = Math.max(0, (Number(m.qty) || 0) - 1); save(); }
-      toast("تمام، اتسجلت الجرعة");
-      go(a === "alarmtaken" ? homeForRole() : view);
+      const d = nextDose(m);
+      if (m.id && d?.slot) {
+        m.takenTimes = m.takenTimes || {};
+        m.takenTimes[takenKey(todayKey(), d.slot)] = true;
+        if ((Number(m.qty) || 0) > 0) m.qty = Math.max(0, (Number(m.qty) || 0) - 1);
+        save();
+        updateTodayAdherence();
+        reminder = null;
+        toast("تمام، اتسجلت الجرعة");
+        if (a === "alarmtaken") go(homeForRole()); else render();
+      } else if (m.id) {
+        toast(doseSlots(m).length ? "كل جرعات الدواء ده اتأكدت" : "مفيش ميعاد محفوظ للدواء ده — عدّل الميعاد");
+      }
     }
-    if (a === "voice") speak(`ميعاد دواء ${m.name}، ${m.dose}، الساعة ${m.time}`);
-    if (a === "remind") toast("اتبعت تذكير لوالدك");
+    if (a === "voice") { const slot = nextDose(m)?.slot || { time: "09:00", period: "صباحًا" }; speak(`ميعاد دواء ${m.name}، ${m.dose}، الساعة ${fmtSlot(slot)}`); }
+    if (a === "remind") { await ensureNotifyPermission(); sendNotify(`تذكير لوالدك: ${m.name}`, m.dose); toast("اتبعت تذكير لوالدك"); }
     if (a === "summary") toast("اتبعت ملخص الأسبوع للابن");
     if (a === "savereview") saveReview();
     if (a === "admin-logout") adminLogout();
@@ -932,11 +1146,23 @@ function bind() {
     if (a === "exitdemo") exitDemo();
     if (a === "retryread") { if (photo) readPhoto(); else startCamera(); }
     if (a === "retake") { photo = null; readError = ""; render(); }
+    if (a === "testnotify") await testNotify(m);
+    if (a === "dismiss-reminder") { reminder = null; render(); }
+    if (a === "reminder-taken") {
+      const rm = S.meds.find(x => x.id === reminder?.medId);
+      if (rm) {
+        const d = nextDose(rm);
+        if (d?.slot) { rm.takenTimes = rm.takenTimes || {}; rm.takenTimes[takenKey(todayKey(), d.slot)] = true; save(); updateTodayAdherence(); }
+      }
+      reminder = null;
+      render();
+      toast("تمام، اتسجلت الجرعة");
+    }
     if (a === "delete-account") {
       if (!googleUser) { toast("سجّل الدخول بـ Google أولًا"); go("login"); }
       else go("deleteConfirm");
     }
-    if (a === "delmed") { S.meds = S.meds.filter(m => m.id !== editId); editId = null; save(); go("meds"); toast("اتحذف الدواء"); }
+    if (a === "delmed") { S.meds = S.meds.filter(m => m.id !== editId); editId = null; doseTimes = null; save(); go("meds"); toast("اتحذف الدواء"); }
   });
 
   const adminForm = $("#adminLoginForm");
@@ -960,18 +1186,32 @@ function bind() {
   }
 
   const mf = $("#medform");
-  if (mf) mf.onsubmit = e => {
+  if (mf) mf.onsubmit = async e => {
     e.preventDefault();
-    const wasEditing = editId !== null;
     const d = new FormData(mf);
-    const m = { id: editId || Date.now(), name: d.get("name"), dose: d.get("dose"), time: d.get("time"), timeShort: shortTime({ time: d.get("time") }), repeat: d.get("repeat") || "كل يوم", alert: d.get("alert") || "تنبيه صوتي", qty: +d.get("qty") || 0, taken: false };
-    if (editId) S.meds = S.meds.map(x => x.id === editId ? { ...x, ...m, taken: x.taken } : x);
-    else S.meds.push(m);
+    const name = String(d.get("name") || "").trim();
+    const dose = String(d.get("dose") || "").trim();
+    if (!name) { toast("اكتب اسم الدواء"); return; }
+    if (!dose) { toast("اكتب الجرعة"); return; }
+    const times = doseTimes.filter(x => String(x.time || "").trim()).map((x, i) => ({ id: `${Date.now()}-t${i}`, time: String(x.time).slice(0, 5), period: x.period }));
+    if (!times.length) { toast("اختار ميعاد واحد للدواء عشان يوصله التنبيه"); return; }
+    const wasEditing = editId !== null;
+    const m = { id: editId || Date.now(), name, dose, times, repeat: d.get("repeat") || "كل يوم", alert: d.get("alert") || "تنبيه صوتي", qty: +d.get("qty") || 0, takenTimes: {} };
+    if (wasEditing) {
+      m.takenTimes = { ...(S.meds.find(x => x.id === editId)?.takenTimes || {}) };
+      S.meds = S.meds.map(x => x.id === editId ? { ...x, ...m } : x);
+    } else S.meds.push(m);
     editId = null;
+    doseTimes = null;
     save();
+    await ensureNotifyPermission();
+    updateTodayAdherence();
     go("meds");
-    toast(wasEditing ? "اتحفظ التعديل" : "اتحفظ الدواء");
+    toast(wasEditing ? "اتحفظ التعديل" : "اتحفظ الدواء — التنبيهات هتوصلك في الميعاد");
   };
+  document.querySelectorAll('[data-act="add-time"]').forEach(b => b.onclick = () => { doseTimes.push({ ...emptyDose }); render(); });
+  document.querySelectorAll('[data-act="del-time"]').forEach(b => b.onclick = () => { doseTimes.splice(+b.dataset.idx, 1); render(); });
+  document.querySelectorAll("[data-period-idx]").forEach(b => b.onclick = () => { const i = +b.dataset.periodIdx; doseTimes[i] = { ...doseTimes[i], period: b.dataset.period }; render(); });
   const rf = $("#reviewEditForm");
   if (rf) rf.onsubmit = e => {
     e.preventDefault();
@@ -1034,6 +1274,7 @@ syncRoleToView();
 render();
 if (view === "admin") checkAdminSession();
 else restoreGoogleSession();
+startReminderLoop();
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("sw.js").catch(() => {});
 
 async function restoreGoogleSession() {
