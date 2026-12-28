@@ -1,4 +1,4 @@
-const C = "dawaya-v8";
+const C = "dawaya-v9";
 const F = ["./", "index.html", "styles.css", "app.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
 
 addEventListener("install", e => {
@@ -26,5 +26,16 @@ addEventListener("fetch", e => {
         return r;
       })
       .catch(() => caches.match(e.request))
+  );
+});
+
+// لما المستخدم يدوس على التنبيه، نفتح التطبيق (أو نركز الصفحة اللي مفتوحة).
+addEventListener("notificationclick", e => {
+  e.notification.close();
+  e.waitUntil(
+    clients.matchAll({ type: "window", includeUncontrolled: true }).then(list => {
+      for (const c of list) { if ("focus" in c) return c.focus(); }
+      if (clients.openWindow) return clients.openWindow("/");
+    })
   );
 });
