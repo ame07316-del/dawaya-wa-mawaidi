@@ -1,0 +1,24 @@
+name: Dispatch Web Push Reminders
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  dispatch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger push dispatch endpoint
+        env:
+          PUSH_CRON_SECRET: ${{ secrets.PUSH_CRON_SECRET }}
+          PUSH_DISPATCH_URL: ${{ vars.PUSH_DISPATCH_URL || 'https://dawaya-wa-mawaidi.vercel.app/api/push' }}
+        run: |
+          if [ -z "$PUSH_CRON_SECRET" ]; then
+            echo "PUSH_CRON_SECRET secret is not set; skipping."
+            exit 0
+          fi
+          curl -sfS -X POST "$PUSH_DISPATCH_URL" \
+            -H "Content-Type: application/json" \
+            -H "x-push-secret: $PUSH_CRON_SECRET" \
+            -d '{"action":"dispatch"}'

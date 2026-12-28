@@ -1,4 +1,4 @@
-const C = "dawaya-v9";
+const C = "dawaya-v10";
 const F = ["./", "index.html", "styles.css", "app.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
 
 addEventListener("install", e => {
@@ -29,13 +29,36 @@ addEventListener("fetch", e => {
   );
 });
 
+// استقبال إشعارات Web Push حتى لو الصفحة مقفولة.
+addEventListener("push", e => {
+  let data = {};
+  try {
+    data = e.data ? e.data.json() : {};
+  } catch {
+    data = { title: "دوايا ومواعيدي", body: e.data ? e.data.text() : "حان وقت جرعتك" };
+  }
+  const title = data.title || "دوايا ومواعيدي";
+  const options = {
+    body: data.body || "حان وقت جرعتك",
+    icon: "icon-192.png",
+    badge: "icon-192.png",
+    tag: "dawaya-reminder",
+    renotify: true,
+    dir: "rtl",
+    lang: "ar",
+    data: { url: data.url || "/" }
+  };
+  e.waitUntil(self.registration.showNotification(title, options));
+});
+
 // لما المستخدم يدوس على التنبيه، نفتح التطبيق (أو نركز الصفحة اللي مفتوحة).
 addEventListener("notificationclick", e => {
   e.notification.close();
+  const targetUrl = e.notification.data?.url || "/";
   e.waitUntil(
     clients.matchAll({ type: "window", includeUncontrolled: true }).then(list => {
       for (const c of list) { if ("focus" in c) return c.focus(); }
-      if (clients.openWindow) return clients.openWindow("/");
+      if (clients.openWindow) return clients.openWindow(targetUrl);
     })
   );
 });

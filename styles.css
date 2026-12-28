@@ -702,3 +702,14 @@ select{appearance:none;background-image:linear-gradient(45deg,transparent 50%,#8
 .read-error-hint .ic{width:15px;height:15px;flex:none;margin-top:3px}
 .check-ok{color:#2f6b4f;font-size:13px;line-height:1.8;margin:12px 0 0}
 .admin-note .btn+.form-error{margin-top:10px}
+
+.install-banner{display:flex;align-items:center;gap:14px;flex-wrap:wrap;padding:16px 18px;margin-bottom:18px;border:1px solid var(--line-strong);border-radius:18px;background:var(--blue,#eef4f8);color:var(--ink,#1f2933)}
+.install-banner .install-icon{width:46px;height:46px;border-radius:14px;background:#fff;display:grid;place-items:center;flex:none;color:var(--ink,#1f2933)}
+.install-banner .install-icon .ic{width:24px;height:24px}
+.install-banner .install-text{flex:1;min-width:190px}
+.install-banner .install-text strong{display:block;font-size:17px;margin-bottom:4px}
+.install-banner .install-text p{margin:0;font-size:14px;line-height:1.6;color:var(--muted,#53616c)}
+.install-banner .btn.small{min-height:48px;padding-inline:20px;font-size:16px;font-weight:700}
+@media (max-width:640px){
+  .install-banner .btn.small{width:100%}
+}
