@@ -1,4 +1,4 @@
-const C = "dawaya-v7";
+const C = "dawaya-v8";
 const F = ["./", "index.html", "styles.css", "app.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
 
 addEventListener("install", e => {
