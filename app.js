@@ -321,12 +321,14 @@ function reminderBanner() {
 // ===== نموذج اختيار الوقت الجاهز (flatpickr) =====
 // بنستخدمه بدل <input type="time> اللي بيفتح تطبيق الساعة في التلفون وبيحصل تداخل.
 // الإدخال نوع text (فلا picker أصلي)، وflatpickr بيعززه — واللي يكتب الوقت يدويًا بيتحفّظ كمان.
+// بنحفظ النماذج في Map (الـ build الجايّ مش بيعرض flatpickr.getInstance).
+const timePickerInstances = new Map();
 function initTimePickers() {
   if (!window.flatpickr) return;
   document.querySelectorAll(".fp-time").forEach(input => {
-    if (flatpickr.getInstance(input)) return;
+    if (timePickerInstances.has(input)) return;
     try {
-      flatpickr(input, {
+      const inst = flatpickr(input, {
         noCalendar: true,
         enableTime: true,
         time_24hr: true,
@@ -338,6 +340,7 @@ function initTimePickers() {
           if (doseTimes[i]) doseTimes[i].time = String(dateStr).slice(0, 5);
         }
       });
+      timePickerInstances.set(input, inst);
     } catch {
       // لو flatpickr تعطل، الإدخال لسه قابل للكتابة (type text) فالمستخدم يقدر يكتب الوقت بنفسه.
     }
@@ -348,11 +351,10 @@ function initTimePickers() {
   });
 }
 function destroyTimePickers() {
-  if (!window.flatpickr) return;
-  document.querySelectorAll(".fp-time").forEach(input => {
-    const inst = flatpickr.getInstance(input);
-    if (inst) inst.destroy();
+  timePickerInstances.forEach(inst => {
+    try { inst.destroy(); } catch { /* تجاهل أخطاء الهدم */ }
   });
+  timePickerInstances.clear();
 }
 function badge(text, tone = "blue") { return `<span class="badge ${tone}">${text}</span>`; }
 function hero(title, description, actions = "", extra = "") {
