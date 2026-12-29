@@ -953,10 +953,12 @@ function vReading() {
   return split(copy, visual, "reading-view");
 }
 
+function frequencyHours(m = {}) { const raw = `${m.frequencyHours || ""} ${m.frequency || ""} ${m.dose || ""} ${m.time || ""}`.replace(/[٠-٩]/g, d => "٠١٢٣٤٥٦٧٨٩".indexOf(d)); const n = raw.match(/(?:كل|every)\s*(\d{1,2})\s*(?:ساعة|ساعات|h|hour)/i) || raw.match(/^(\d{1,2})\s*(?:ساعة|ساعات|h)$/i); const h = n ? +n[1] : 0; return [4, 6, 8, 12, 24].includes(h) ? h : 0; }
+function slotsFromFrequency(hours, base = new Date()) { if (!hours) return []; const count = Math.max(1, Math.round(24 / hours)); return Array.from({ length: count }, (_, i) => { const d = new Date(base.getTime() + i * hours * 36e5); const hh = d.getHours(); return { id: `freq-${i}`, time: `${String(hh).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`, period: hh < 12 ? "صباحًا" : hh < 17 ? "ظهرًا" : "مساءً" }; }); }
 function reviewCard(m, i) {
-  const flagged = [m.name, m.dose, m.time].some(x => String(x || "").includes("?"));
-  if (reviewEdit === i) return `<article class="card review-card editing"><form id="reviewEditForm" data-index="${i}" class="review-edit-form"><label>اسم الدواء<input name="name" value="${esc(m.name)}" required></label><label>الجرعة<input name="dose" value="${esc(m.dose)}" required></label><label>الميعاد<input name="time" value="${esc(m.time)}" required></label><div class="form-actions"><button class="btn primary small" type="submit">حفظ التعديل</button><button class="btn secondary small" type="button" data-review-cancel>إلغاء</button></div></form></article>`;
-  return `<article class="card review-card"><div class="med-avatar ${flagged ? "peach" : "blue"}">${ic(flagged ? "alert" : "check")}</div><div class="med-info"><h3>${esc(m.name)}</h3><p>${esc(m.dose)} — ${esc(m.time)}</p>${flagged ? badge("كلمة محتاج مراجعة", "peach") : ""}</div><button class="btn secondary small" data-review-edit="${i}">تعديل</button></article>`;
+  const flagged = [m.name, m.dose, m.time].some(x => String(x || "").includes("?")); const needsTime = !(Array.isArray(m.times) && m.times.length) && !parseTimeText(m.time);
+  if (reviewEdit === i) return `<article class="card review-card editing"><form id="reviewEditForm" data-index="${i}" class="review-edit-form"><label>اسم الدواء<input name="name" value="${esc(m.name)}" required></label><label>الجرعة<input name="dose" value="${esc(m.dose)}" required></label><label>الميعاد<input name="time" value="${esc(m.time)}" placeholder="مثال: 9:00 مساءً" required></label><div class="form-actions"><button class="btn primary small" type="submit">حفظ التعديل</button><button class="btn secondary small" type="button" data-review-cancel>إلغاء</button></div></form></article>`;
+  return `<article class="card review-card"><div class="med-avatar ${flagged ? "peach" : "blue"}">${ic(flagged ? "alert" : "check")}</div><div class="med-info"><h3>${esc(m.name)}</h3><p>${esc(m.dose)} — ${esc(m.time || "لسه مفيش معاد")}</p>${needsTime ? badge("ياريت حدد معاد", "peach") : ""}${flagged ? badge("كلمة محتاج مراجعة", "peach") : ""}</div><button class="btn secondary small" data-review-edit="${i}">تعديل</button></article>`;
 }
 function vReview() {
   if (!review) review = [];
@@ -1445,15 +1447,22 @@ async function readPhoto() {
     toast("مش قادرين نقرا الروشتة — جرّب صورة تانية");
     return;
   }
-  review = list.map((m, i) => ({
-    id: m.id || `review-${i}`,
-    name: String(m.name || "").trim() || "دواء غير واضح ؟",
-    dose: String(m.dose || "").trim() || "الجرعة ؟",
-    time: parseTimeText(m.time) ? String(m.time).trim() : "9:00 صباحًا",
-    timeShort: parseTimeText(m.time) ? (m.timeShort || "") : "9:00 ص",
-    qty: Number(m.qty) || 30,
-    taken: false
-  }));
+  review = list.map((m, i) => {
+    const explicit = parseTimeText(m.time);
+    const hours = explicit ? 0 : frequencyHours(m);
+    const times = explicit ? [{ id: `review-${i}-t1`, time: explicit.hhmm, period: explicit.period }] : slotsFromFrequency(hours);
+    return {
+      id: m.id || `review-${i}`,
+      name: String(m.name || "").trim() || "دواء غير واضح ؟",
+      dose: String(m.dose || "").trim() || "الجرعة ؟",
+      frequencyHours: hours || "",
+      times,
+      time: explicit ? String(m.time).trim() : times.length ? times.map(t => fmtSlot(t)).join(" و") : "",
+      timeShort: explicit ? (m.timeShort || "") : times.length ? fmtSlot(times[0]) : "",
+      qty: Number(m.qty) || 30,
+      taken: false
+    };
+  });
   reviewEdit = null;
   photo = null;
   if (view === "camera" || view === "reading") go("review"); else toast("نتيجة قراءة الروشتة جاهزة للمراجعة");
@@ -1461,6 +1470,8 @@ async function readPhoto() {
 }
 function saveReview() {
   if (!review?.length) { toast("مفيش أدوية للمراجعة"); return; }
+  const missing = review.findIndex(m => !(Array.isArray(m.times) && m.times.length) && !parseTimeText(m.time));
+  if (missing >= 0) { reviewEdit = missing; render(); toast("ياريت حدد معاد للدواء قبل الحفظ"); return; }
   S.meds = review.map((m, i) => {
     const parsed = parseTimeText(m.time);
     return {
@@ -1468,8 +1479,8 @@ function saveReview() {
       id: m.id || Date.now() + i,
       name: String(m.name || "").trim() || "دواء",
       dose: String(m.dose || "").trim() || "الجرعة",
-      time: parsed ? String(m.time).trim() : "9:00 صباحًا",
-      times: Array.isArray(m.times) && m.times.length ? m.times : [{ id: `rv-${i}-t1`, time: parsed ? parsed.hhmm : "09:00", period: parsed ? parsed.period : "صباحًا" }],
+      time: String(m.time || "").trim(),
+      times: Array.isArray(m.times) && m.times.length ? m.times : [{ id: `rv-${i}-t1`, time: parsed.hhmm, period: parsed.period }],
       timeShort: m.timeShort || shortTime(m),
       qty: Number(m.qty) || 0,
       takenTimes: {}
@@ -1635,7 +1646,9 @@ function bind() {
   if (rf) rf.onsubmit = e => {
     e.preventDefault();
     const d = new FormData(rf), i = +rf.dataset.index;
-    if (review?.[i]) review[i] = { ...review[i], name: d.get("name"), dose: d.get("dose"), time: parseTimeText(d.get("time")) ? d.get("time") : "9:00 صباحًا", timeShort: parseTimeText(d.get("time")) ? shortTime({ time: d.get("time") }) : "9:00 ص" };
+    const parsedReviewTime = parseTimeText(d.get("time"));
+    if (!parsedReviewTime) { toast("ياريت حدد معاد صحيح للدواء"); return; }
+    if (review?.[i]) review[i] = { ...review[i], name: d.get("name"), dose: d.get("dose"), time: d.get("time"), times: [{ id: `review-${i}-t1`, time: parsedReviewTime.hhmm, period: parsedReviewTime.period }], timeShort: shortTime({ time: d.get("time") }) };
     reviewEdit = null;
     render();
   };
