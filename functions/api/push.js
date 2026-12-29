@@ -1,5 +1,5 @@
 // واجهة Web Push في Cloudflare Pages (تخزين الاشتراكات + إرسال التنبيهات المستحقة).
-import { ensurePushTables, getVapidKeys, dispatchDue } from "../../vendor/push-lib.js";
+import { ensurePushTables, getVapidKeys, dispatchDue, ackDose } from "../../vendor/push-lib.js";
 
 function json(data, status = 200) {
   return Response.json(data, { status });
@@ -64,6 +64,18 @@ export async function onRequestPost({ request, env }) {
       await env.DB.prepare("DELETE FROM push_subs WHERE endpoint = ?").bind(endpoint).run();
     }
     return json({ ok: true });
+  }
+
+  if (action === "ack") {
+    const endpoint = String(body.endpoint || "").trim();
+    const key = String(body.key || "").trim();
+    if (!endpoint || !key) return json({ error: "endpoint و key مطلوبين" }, 400);
+    try {
+      const result = await ackDose(env.DB, endpoint, key);
+      return json({ ok: true, ...result });
+    } catch {
+      return json({ error: "تعذر تأكيد الجرعة" }, 500);
+    }
   }
 
   if (action === "dispatch") {
