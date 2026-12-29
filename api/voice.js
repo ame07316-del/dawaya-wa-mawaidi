@@ -1,5 +1,5 @@
 // صوت مصري طبيعي عبر Gemini TTS (الطبقة المجانية) بنفس مفتاح الخادم، مع رجوع آمن لصوت الجهاز في الواجهة عند الفشل.
-const MODELS = ["gemini-3.8-flash-tts", "gemini-3.8-flash-lite-tts", "gemini-3.1-flash-tts-preview"];
+const MODELS = ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview"];
 function key() { return process.env.GOOGLE_AI_API_KEY || process.env.GEMINI_API_KEY || ""; }
 function wavFromPcm(pcm, sampleRate = 24000) {
   const header = Buffer.alloc(44);
