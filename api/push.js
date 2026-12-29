@@ -1,5 +1,6 @@
-// واجهة Web Push في Vercel — تتصل بقاعدة بيانات Cloudflare D1 عبر HTTP API.
+// واجهة الإشعارات في Vercel (Firebase FCM + Web Push) — تتصل بقاعدة بيانات Cloudflare D1 عبر HTTP API.
 import { ensurePushTables, getVapidKeys, dispatchDue, ackDose } from "../vendor/push-lib.js";
+import { ensureFcmTables, getFirebasePublicConfig, parseServiceAccount, dispatchFcmDue, ackFcmDose } from "../vendor/fcm-lib.js";
 
 function createD1HttpClient({ accountId, apiToken, databaseId }) {
   const endpoint = `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`;
@@ -63,10 +64,12 @@ export default async function handler(req, res) {
   }
 
   if (req.method === "GET") {
+    const fcm = getFirebasePublicConfig(process.env);
     try {
       const keys = await getVapidKeys(db);
-      return res.status(200).json({ publicKey: keys.publicKey });
+      return res.status(200).json({ publicKey: keys.publicKey, fcm });
     } catch {
+      if (fcm.configured) return res.status(200).json({ publicKey: "", fcm });
       return res.status(500).json({ error: "تعذر تجهيز مفتاح التنبيهات" });
     }
   }
@@ -82,6 +85,56 @@ export default async function handler(req, res) {
 
   const action = String(body.action || "");
   await ensurePushTables(db);
+  await ensureFcmTables(db);
+
+  if (action === "fcm_subscribe" || action === "fcm_sync") {
+    const token = String(body.token || "").trim();
+    if (!token || token.length < 20) {
+      return res.status(400).json({ error: "رمز الجهاز (Device Token) غير صالح" });
+    }
+    const tz = String(body.tz || "UTC").slice(0, 64);
+    const userId = String(body.userId || "").slice(0, 128);
+    const schedule = Array.isArray(body.schedule) ? body.schedule : [];
+    const scheduleJson = JSON.stringify(schedule.slice(0, 200));
+
+    if (action === "fcm_subscribe") {
+      await db.prepare(
+        `INSERT INTO fcm_tokens (token, user_id, tz, schedule, updated_at)
+         VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)
+         ON CONFLICT(token) DO UPDATE SET
+           user_id = excluded.user_id,
+           tz = excluded.tz,
+           schedule = excluded.schedule,
+           updated_at = CURRENT_TIMESTAMP`
+      ).bind(token, userId, tz, scheduleJson).run();
+      return res.status(200).json({ ok: true });
+    }
+
+    await db.prepare(
+      `UPDATE fcm_tokens SET user_id = ?, tz = ?, schedule = ?, updated_at = CURRENT_TIMESTAMP WHERE token = ?`
+    ).bind(userId, tz, scheduleJson, token).run();
+    return res.status(200).json({ ok: true });
+  }
+
+  if (action === "fcm_unsubscribe") {
+    const token = String(body.token || "").trim();
+    if (token) {
+      await db.prepare("DELETE FROM fcm_tokens WHERE token = ?").bind(token).run();
+    }
+    return res.status(200).json({ ok: true });
+  }
+
+  if (action === "fcm_ack") {
+    const token = String(body.token || "").trim();
+    const key = String(body.key || "").trim();
+    if (!token || !key) return res.status(400).json({ error: "token و key مطلوبين" });
+    try {
+      const result = await ackFcmDose(db, token, key);
+      return res.status(200).json({ ok: true, ...result });
+    } catch {
+      return res.status(500).json({ error: "تعذر تأكيد الجرعة" });
+    }
+  }
 
   if (action === "subscribe" || action === "sync") {
     const sub = body.subscription || {};
@@ -149,8 +202,11 @@ export default async function handler(req, res) {
     if (provided !== secret) {
       return res.status(401).json({ error: "غير مصرح" });
     }
-    const summary = await dispatchDue(db, { dryRun: Boolean(body.dryRun) });
-    return res.status(200).json({ ok: true, ...summary });
+    const dryRun = Boolean(body.dryRun);
+    const serviceAccount = parseServiceAccount(process.env);
+    const fcm = serviceAccount ? await dispatchFcmDue(db, serviceAccount, { dryRun }) : { configured: false };
+    const webpush = await dispatchDue(db, { dryRun });
+    return res.status(200).json({ ok: true, fcm, webpush, ...webpush });
   }
 
   return res.status(400).json({ error: "عملية غير مدعومة" });
