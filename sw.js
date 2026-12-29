@@ -44,6 +44,8 @@ addEventListener("push", e => {
     badge: "icon-192.png",
     tag: "dawaya-reminder",
     renotify: true,
+    requireInteraction: true,
+    vibrate: [500, 200, 500],
     dir: "rtl",
     lang: "ar",
     data: { url: data.url || "/" }

@@ -256,14 +256,61 @@ function toast(text) {
   document.body.append(d);
   setTimeout(() => d.remove(), 3200);
 }
-function speak(text) {
+let voiceAudio = null;
+let alarmLoop = null;
+let alarmWakeLock = null;
+const voiceCache = new Map();
+function speakFallback(text, onEnd) {
   try {
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = "ar-EG";
-    u.rate = .9;
-    speechSynthesis.cancel();
-    speechSynthesis.speak(u);
-  } catch { toast("التنبيه الصوتي مش متاح في المتصفح ده"); }
+    u.lang = "ar-EG"; u.rate = .88; u.pitch = 1.05; u.volume = 1;
+    const voices = speechSynthesis.getVoices();
+    u.voice = voices.find(v => /^ar[-_]EG/i.test(v.lang)) || voices.find(v => /^ar/i.test(v.lang)) || null;
+    u.onend = () => onEnd?.(); u.onerror = () => onEnd?.();
+    speechSynthesis.cancel(); speechSynthesis.speak(u);
+  } catch { onEnd?.(); }
+}
+async function speak(text, onEnd) {
+  try {
+    let url = voiceCache.get(text);
+    if (!url) {
+      const r = await fetch("/api/voice", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
+      if (!r.ok) throw new Error("voice");
+      url = URL.createObjectURL(await r.blob()); voiceCache.set(text, url);
+    }
+    voiceAudio?.pause(); voiceAudio = new Audio(url); voiceAudio.volume = 1;
+    voiceAudio.onended = () => onEnd?.(); voiceAudio.onerror = () => speakFallback(text, onEnd);
+    await voiceAudio.play();
+  } catch { speakFallback(text, onEnd); }
+}
+function alarmChime() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [880, 1174.66, 880].forEach((freq, i) => {
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "sine"; o.frequency.value = freq;
+      g.gain.setValueAtTime(.0001, ctx.currentTime + i * .28);
+      g.gain.exponentialRampToValueAtTime(.35, ctx.currentTime + i * .28 + .04);
+      g.gain.exponentialRampToValueAtTime(.0001, ctx.currentTime + i * .28 + .25);
+      o.connect(g).connect(ctx.destination); o.start(ctx.currentTime + i * .28); o.stop(ctx.currentTime + i * .28 + .27);
+    });
+    setTimeout(() => ctx.close().catch(() => {}), 1200);
+  } catch {}
+}
+function stopAlarmLoop() {
+  if (alarmLoop) clearTimeout(alarmLoop); alarmLoop = null;
+  voiceAudio?.pause(); try { speechSynthesis.cancel(); } catch {}
+  navigator.vibrate?.(0); alarmWakeLock?.release?.().catch(() => {}); alarmWakeLock = null;
+}
+function startAlarmLoop(text) {
+  stopAlarmLoop();
+  navigator.wakeLock?.request("screen").then(lock => { alarmWakeLock = lock; }).catch(() => {});
+  const repeat = () => {
+    if (!reminder) return;
+    navigator.vibrate?.([500, 200, 500, 200, 800]); alarmChime();
+    alarmLoop = setTimeout(() => speak(text, () => { if (reminder) alarmLoop = setTimeout(repeat, 2500); }), 950);
+  };
+  repeat();
 }
 
 // ===== التنبيهات حسب ميعاد الجرعة اللي كتبته =====
@@ -552,11 +599,11 @@ async function sendNotify(title, body) {
   try {
     const icon = `${location.origin}/icon-192.png`;
     if ("Notification" in window && Notification.permission === "granted") {
-      new Notification(title, { body, icon, tag: "dawaya-reminder" });
+      new Notification(title, { body, icon, tag: "dawaya-reminder", requireInteraction: true, renotify: true, vibrate: [500, 200, 500] });
       return true;
     }
     const reg = await navigator.serviceWorker?.getRegistration();
-    if (reg) { await reg.showNotification(title, { body, icon, tag: "dawaya-reminder" }); return true; }
+    if (reg) { await reg.showNotification(title, { body, icon, tag: "dawaya-reminder", requireInteraction: true, renotify: true, vibrate: [500, 200, 500] }); return true; }
   } catch { /* تجاهل أخطاء التنبيه — الواجهة بتشتغل عادي */ }
   return false;
 }
@@ -575,17 +622,12 @@ function checkReminders(now = new Date()) {
   for (const m of S.meds) {
     for (const slot of doseSlots(m)) {
       const key = `${m.id}|${takenKey(date, slot)}`;
-      if (S.notified?.[key]) continue;
       if (isTaken(m, slot, date)) continue;
-      if (Math.abs(nowMin - slotMinutes(slot)) <= 2) {
-        S.notified = S.notified || {};
-        S.notified[key] = true;
-        save();
+      if (slotMinutes(slot) <= nowMin) {
+        if (reminder?.key === key) return;
         sendNotify(`وقت دواء ${m.name}`, `${fmtSlot(slot)} — ${m.dose}`);
-        speak(`وقت دواء ${m.name}. ${m.dose}. الساعة ${fmtSlot(slot)}`);
-        reminder = { medId: m.id, name: m.name, dose: m.dose, time: fmtSlot(slot) };
-        // نعلم السيرفر إن الجرعة دي اتعرّضت (عشان مايبعت تاني لو المستخدم أكدها).
-        ackPushDose(m.id, slot);
+        reminder = { key, medId: m.id, slot, name: m.name, dose: m.dose, time: fmtSlot(slot) };
+        startAlarmLoop(`يا حاج، وقت دواء ${m.name}. ${m.dose}. الساعة ${fmtSlot(slot)}. من فضلك خد الدواء وبعدين دوس أخدته.`);
         // الكاميرا مفتوحة؟ ما نبصلش render عشان ما نوقفش التصوير.
         if (view !== "camera") render();
       }
@@ -595,11 +637,11 @@ function checkReminders(now = new Date()) {
 function startReminderLoop() {
   if (reminderTimer) return;
   checkReminders();
-  reminderTimer = setInterval(() => checkReminders(), 30000);
+  reminderTimer = setInterval(() => checkReminders(), 10000);
 }
 function reminderBanner() {
   if (!reminder) return "";
-  return `<div class="reminder-banner" role="alert"><div class="reminder-icon">${ic("bell")}</div><div><strong>تذكير بوقت الدواء</strong><p>${esc(reminder.name)} — ${esc(reminder.time)}</p></div><button class="btn primary small" data-act="reminder-taken">✓ أخدته</button><button class="text-link" data-act="dismiss-reminder">تذكير تاني بعدين</button></div>`;
+  return `<div class="reminder-banner" role="alert"><div class="reminder-icon">${ic("bell")}</div><div><strong>تذكير بوقت الدواء</strong><p>${esc(reminder.name)} — ${esc(reminder.time)}</p></div><button class="btn primary small" data-act="reminder-taken">✓ أخدته</button><span>المنبه هيكمل لحد ما تدوس أخدته</span></div>`;
 }
 
 // ===== نموذج اختيار الوقت الجاهز (flatpickr) =====
@@ -1532,7 +1574,7 @@ function bind() {
         if ((Number(m.qty) || 0) > 0) m.qty = Math.max(0, (Number(m.qty) || 0) - 1);
         save();
         updateTodayAdherence();
-        reminder = null;
+        reminder = null; stopAlarmLoop();
         // نعلم السيرفر إن الجرعة دي اتأكدت (عشان مايبعت تنبيه تاني).
         ackPushDose(m.id, d.slot);
         toast("تمام، اتسجلت الجرعة");
@@ -1568,14 +1610,13 @@ function bind() {
       try { localStorage.setItem(INSTALL_DISMISSED_KEY, "1"); } catch {}
       render();
     }
-    if (a === "dismiss-reminder") { reminder = null; render(); }
     if (a === "reminder-taken") {
       const rm = S.meds.find(x => x.id === reminder?.medId);
       if (rm) {
         const d = nextDose(rm);
         if (d?.slot) { rm.takenTimes = rm.takenTimes || {}; rm.takenTimes[takenKey(todayKey(), d.slot)] = Date.now(); save(); updateTodayAdherence(); }
       }
-      reminder = null;
+      const ackSlot = reminder?.slot; reminder = null; stopAlarmLoop(); if (rm && ackSlot) ackPushDose(rm.id, ackSlot);
       render();
       toast("تمام، اتسجلت الجرعة");
     }
