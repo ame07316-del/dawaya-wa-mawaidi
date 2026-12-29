@@ -861,6 +861,7 @@ function vMeds() {
 }
 
 let doseTimes = null;
+let medDraft = null;
 const emptyDose = { time: "09:00", period: "صباحًا" };
 const PERIOD_OPTIONS = ["صباحًا", "ظهرًا", "مساءً"];
 function medTimesForForm(m = {}) {
@@ -895,7 +896,7 @@ function medForm(m = {}) {
   </form>`;
 }
 function vAdd() {
-  const m = S.meds.find(x => x.id === editId) || S.meds.find(x => nextDose(x)) || {};
+  const m = medDraft || S.meds.find(x => x.id === editId) || S.meds.find(x => nextDose(x)) || {};
   const copy = hero(
     editId ? "عدّل الدواء<br> خطوة خطوة." : "ضيف دواءك<br> خطوة خطوة.",
     "اكتب التفاصيل، وشوف معاينة التنبيه قبل ما تحفظ.",
@@ -1448,8 +1449,8 @@ async function readPhoto() {
     id: m.id || `review-${i}`,
     name: String(m.name || "").trim() || "دواء غير واضح ؟",
     dose: String(m.dose || "").trim() || "الجرعة ؟",
-    time: String(m.time || "").trim() || "الميعاد ؟",
-    timeShort: m.timeShort || "",
+    time: parseTimeText(m.time) ? String(m.time).trim() : "9:00 صباحًا",
+    timeShort: parseTimeText(m.time) ? (m.timeShort || "") : "9:00 ص",
     qty: Number(m.qty) || 30,
     taken: false
   }));
@@ -1467,8 +1468,8 @@ function saveReview() {
       id: m.id || Date.now() + i,
       name: String(m.name || "").trim() || "دواء",
       dose: String(m.dose || "").trim() || "الجرعة",
-      time: String(m.time || "").trim() || "—",
-      times: Array.isArray(m.times) && m.times.length ? m.times : (parsed ? [{ id: `rv-${i}-t1`, time: parsed.hhmm, period: parsed.period }] : []),
+      time: parsed ? String(m.time).trim() : "9:00 صباحًا",
+      times: Array.isArray(m.times) && m.times.length ? m.times : [{ id: `rv-${i}-t1`, time: parsed ? parsed.hhmm : "09:00", period: parsed ? parsed.period : "صباحًا" }],
       timeShort: m.timeShort || shortTime(m),
       qty: Number(m.qty) || 0,
       takenTimes: {}
@@ -1487,10 +1488,11 @@ function linkJoinCard() { return `<article class="card account-summary"><h2>رب
 function vLinkedSon() { const p = S.linkedSnapshot; const vals = Array.isArray(p.weekly) ? p.weekly : []; const today = vals[(new Date().getDay() + 1) % 7] || 0; const avg = vals.length ? Math.round(vals.reduce((a, b) => a + (+b || 0), 0) / vals.length) : 0; return `<section class="view son-view"><div class="account-heading"><div><span class="eyebrow">حساب الابن</span><h1>تحليل ${esc(p.name || "والدك")}</h1><p class="hero-desc">آخر تحديث: ${p.updatedAt ? new Date(p.updatedAt).toLocaleString("ar-EG") : "—"}</p></div></div><div class="account-grid"><article class="card account-summary"><h2>الالتزام</h2><div class="admin-kpis"><div><strong>${today}%</strong><span>النهارده</span></div><div><strong>${avg}%</strong><span>متوسط الأسبوع</span></div><div><strong>${(p.meds || []).length}</strong><span>أدوية</span></div><div><strong>${(p.appts || []).length}</strong><span>مواعيد</span></div></div><button class="btn secondary" data-act="refreshlink">تحديث التحليل</button> <button class="btn secondary" data-act="unlinkson">فك الربط</button></article><article class="card"><h2>الأدوية والجرعات</h2>${(p.meds || []).length ? p.meds.map(m => `<p><strong>${esc(m.name)}</strong> — ${esc(m.dose || "")} · ${(m.times || []).map(esc).join("، ")} · اتأكد ${m.takenToday || 0} من ${m.totalToday || 0} النهارده · المخزون ${esc(m.qty ?? "—")} ${esc(unit(m))}</p>`).join("") : "<p class=\"muted\">مفيش أدوية مسجلة.</p>"}</article><article class="card"><h2>المواعيد</h2>${(p.appts || []).length ? p.appts.map(a => `<p><strong>${esc(a.title)}</strong> — ${esc(a.when || a.day || "")} ${esc(a.time || "")} · ${esc(a.place || "")}</p>`).join("") : "<p class=\"muted\">مفيش مواعيد مسجلة.</p>"}</article></div></section>`; }
 function showApptForm(a = null) { const today = new Date(); const iso = today.toISOString().slice(0, 10); const parsedTime = String(a?.time || "").match(/(\d{1,2})[:٫](\d{2})/); let hh = parsedTime ? +parsedTime[1] : today.getHours(); if (/م|مساء/.test(a?.time || "") && hh < 12) hh += 12; const t24 = a?.time24 || `${String(hh).padStart(2, "0")}:${parsedTime ? parsedTime[2] : String(today.getMinutes()).padStart(2, "0")}`; const dateValue = a?.date || iso; $("#apptform").innerHTML = `<article class="card appt-form-card"><form id="af" novalidate><label>الموعد<input name="title" value="${esc(a?.title || "")}" placeholder="دكتور القلب"></label><div class="form-row"><label>التاريخ<input name="date" type="date" value="${esc(dateValue)}"></label><label>الوقت<input name="time" type="time" value="${esc(t24)}"></label></div><label>المكان<input name="place" value="${esc(a?.place || "")}" placeholder="المكان"></label><button class="btn primary">${a ? "حفظ التعديل" : "حفظ الموعد"}</button></form></article>`; $("#af").onsubmit = e => { e.preventDefault(); const d = new FormData(e.target); const title = String(d.get("title") || "").trim(), date = String(d.get("date") || ""), time = String(d.get("time") || ""); if (!title || !date || !time) { toast("من فضلك املا اسم الموعد والتاريخ والوقت"); return; } const dt = new Date(`${date}T${time}:00`); const item = { ...(a || {}), id: a?.id || Date.now(), title, date, time24: time, when: dt.toLocaleDateString("ar-EG", { weekday: "long", day: "numeric", month: "long" }), day: dt.toLocaleDateString("ar-EG", { weekday: "long" }), time: dt.toLocaleTimeString("ar-EG", { hour: "numeric", minute: "2-digit" }), place: String(d.get("place") || "").trim() || "المكان", status: dt < new Date() ? "منتهي" : "القادم" }; if (a) S.appts = S.appts.map(x => x.id == a.id ? item : x); else S.appts.push(item); save(); render(); toast(a ? "اتحفظ تعديل الموعد" : "اتحفظ الموعد"); }; $("#apptform").scrollIntoView({ behavior: "smooth" }); }
 function askConfirm(message, onYes) { document.querySelector(".confirm-overlay")?.remove(); const o = document.createElement("div"); o.className = "confirm-overlay"; o.innerHTML = `<article class="card confirm-card" role="alertdialog" aria-modal="true"><h2>${esc(message)}</h2><div class="actions"><button class="btn primary" data-confirm-yes>أيوه، احذف</button><button class="btn secondary" data-confirm-no>إلغاء</button></div></article>`; document.body.append(o); o.querySelector("[data-confirm-no]").onclick = () => o.remove(); o.querySelector("[data-confirm-yes]").onclick = () => { o.remove(); onYes(); }; }
+function captureMedDraft() { const mf = $("#medform"); if (!mf) return; const d = new FormData(mf); medDraft = { ...(S.meds.find(x => x.id === editId) || {}), name: String(d.get("name") || ""), dose: String(d.get("dose") || ""), type: String(d.get("type") || "قرص"), repeat: String(d.get("repeat") || "كل يوم"), qty: d.get("qty"), alert: String(d.get("alert") || "تنبيه صوتي") }; doseTimes = (doseTimes || []).map((t, i) => ({ ...t, time: String(mf.querySelector(`input[name="time${i}"]`)?.value || t.time || "09:00").slice(0, 5) })); }
 function bind() {
   document.querySelectorAll("[data-go]").forEach(b => b.onclick = () => go(b.dataset.go));
   document.querySelectorAll("[data-flow]").forEach(b => b.onclick = () => flowGo(b.dataset.flow));
-  document.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => { editId = +b.dataset.edit; doseTimes = null; go("add"); });
+  document.querySelectorAll("[data-edit]").forEach(b => b.onclick = () => { editId = +b.dataset.edit; doseTimes = null; medDraft = null; go("add"); });
   document.querySelectorAll("[data-filter]").forEach(b => b.onclick = () => { filter = b.dataset.filter; render(); });
   document.querySelectorAll("[data-editappt]").forEach(b => b.onclick = () => showApptForm(S.appts.find(a => a.id == b.dataset.editappt))); document.querySelectorAll("[data-delappt]").forEach(b => b.onclick = () => askConfirm("متأكد إنك عايز تحذف الموعد ده؟", () => { S.appts = S.appts.filter(a => a.id != b.dataset.delappt); save(); render(); toast("اتحذف الموعد"); }));
   document.querySelectorAll("[data-role]").forEach(b => b.onclick = async () => {
@@ -1618,21 +1620,22 @@ function bind() {
     } else S.meds.push(m);
     editId = null;
     doseTimes = null;
+    medDraft = null;
     save();
     await ensureNotifyPermission();
     updateTodayAdherence();
     go("meds");
     toast(wasEditing ? "اتحفظ التعديل" : "اتحفظ الدواء — التنبيهات هتوصلك في الميعاد");
   };
-  document.querySelectorAll('[data-act="add-time"]').forEach(b => b.onclick = () => { doseTimes.push({ ...emptyDose }); render(); });
-  document.querySelectorAll('[data-act="del-time"]').forEach(b => b.onclick = () => { doseTimes.splice(+b.dataset.idx, 1); render(); });
-  document.querySelectorAll("[data-period-idx]").forEach(b => b.onclick = () => { const i = +b.dataset.periodIdx; doseTimes[i] = { ...doseTimes[i], period: b.dataset.period }; render(); });
+  document.querySelectorAll('[data-act="add-time"]').forEach(b => b.onclick = () => { captureMedDraft(); doseTimes.push({ ...emptyDose }); render(); });
+  document.querySelectorAll('[data-act="del-time"]').forEach(b => b.onclick = () => { captureMedDraft(); doseTimes.splice(+b.dataset.idx, 1); render(); });
+  document.querySelectorAll("[data-period-idx]").forEach(b => b.onclick = () => { captureMedDraft(); const i = +b.dataset.periodIdx; doseTimes[i] = { ...doseTimes[i], period: b.dataset.period }; render(); });
   initTimePickers();
   const rf = $("#reviewEditForm");
   if (rf) rf.onsubmit = e => {
     e.preventDefault();
     const d = new FormData(rf), i = +rf.dataset.index;
-    if (review?.[i]) review[i] = { ...review[i], name: d.get("name"), dose: d.get("dose"), time: d.get("time"), timeShort: shortTime({ time: d.get("time") }) };
+    if (review?.[i]) review[i] = { ...review[i], name: d.get("name"), dose: d.get("dose"), time: parseTimeText(d.get("time")) ? d.get("time") : "9:00 صباحًا", timeShort: parseTimeText(d.get("time")) ? shortTime({ time: d.get("time") }) : "9:00 ص" };
     reviewEdit = null;
     render();
   };
