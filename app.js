@@ -1,4 +1,4 @@
-"use strict";
+"use strict"; window.addEventListener("error", e => { const d = document.createElement("div"); d.style.cssText = "position:fixed;inset:auto 12px 12px;z-index:9999;background:#fff;color:#900;padding:12px;border:2px solid #900"; d.textContent = "خطأ: " + (e.message || ""); document.body.appendChild(d); });
 
 const $ = s => document.querySelector(s);
 const app = $("#app");
