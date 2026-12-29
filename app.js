@@ -948,8 +948,8 @@ function vCamera() {
   </section>`;
 }
 function vReading() {
-  const copy = hero("بنقرا الروشتة<br> دلوتي.", "الكلمة غير الواضحة هنعلّمها للمراجعة، ومفيش حاجة هتتحفظ من غير تأأكيدك.", `<button class="btn secondary" data-go="camera">إلغاء</button>`);
-  const visual = `<article class="card reading-card"><h2>بنقرا الروشتة دلوتي</h2><div class="progress-track"><span></span></div><strong class="progress-number">جاري القراءة…</strong><div class="reading-steps"><div><span class="step-icon done">${ic("check")}</span><span>اتصورت الروشتة</span><small>تم</small></div><div><span class="step-icon">2</span><span>بنقرا أسماء الأدوية</span><small>دلوتي</small></div><div><span class="step-icon blue">3</span><span>مراجعتك قبل الحفظ</span><small>بعدها</small></div></div></article>`;
+  const copy = hero("بنقرا الروشتة<br> دلوقتي.", "الكلمة غير الواضحة هنعلّمها للمراجعة، ومفيش حاجة هتتحفظ من غير تأكيدك.", `<button class="btn secondary" data-go="camera">إلغاء</button>`);
+  const visual = `<article class="card reading-card"><h2>بنقرا الروشتة دلوقتي</h2><div class="progress-track"><span></span></div><strong class="progress-number">جاري القراءة…</strong><div class="reading-steps"><div><span class="step-icon done">${ic("check")}</span><span>اتصورت الروشتة</span><small>تم</small></div><div><span class="step-icon">2</span><span>بنقرا أسماء الأدوية</span><small>دلوقتي</small></div><div><span class="step-icon blue">3</span><span>مراجعتك قبل الحفظ</span><small>بعدها</small></div></div></article>`;
   return split(copy, visual, "reading-view");
 }
 
