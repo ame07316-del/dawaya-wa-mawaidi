@@ -209,6 +209,21 @@ export function dueDoses(schedule, start, end, sentMap = {}) {
   return due;
 }
 
+// تأكيد جرعة معينة للسيرفر: لما المستخدم يضغط «أخدته»، بنعلم السيرفر
+// إن الجرعة دي مش محتاج يبعتلها تنبيه تاني (حتى لو التطبيق كان مفتوح وقتها).
+// key: نفس المفتاح اللي dueDoses بتستخدمه (day|minutes|medId).
+export async function ackDose(db, endpoint, key) {
+  await ensurePushTables(db);
+  const stmt = await db.prepare("SELECT sent FROM push_subs WHERE endpoint = ?").bind(endpoint).first();
+  if (!stmt) return { ok: false, reason: "no_subscription" };
+  const sentMap = {};
+  try { Object.assign(sentMap, JSON.parse(stmt.sent || "{}")); } catch { /* sent الفاسد يتعامل معه كأنه فاضي */ }
+  sentMap[key] = 1;
+  await db.prepare("UPDATE push_subs SET sent = ?, updated_at = CURRENT_TIMESTAMP WHERE endpoint = ?")
+    .bind(JSON.stringify(sentMap), endpoint).run();
+  return { ok: true };
+}
+
 // ===== إرسال التنبيهات المستحقة =====
 // بتشتغل من أي مجدول خارجي (GitHub Actions / cron-job.org / أي HTTP scheduler):
 // بتعيد إرسال أي جرعة بقت مستحقة من آخر مرة اتنده عليها المجدول، وكمان بتعمل إزالة للاشتراكات الميتة.

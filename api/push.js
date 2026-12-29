@@ -1,5 +1,5 @@
 // واجهة Web Push في Vercel — تتصل بقاعدة بيانات Cloudflare D1 عبر HTTP API.
-import { ensurePushTables, getVapidKeys, dispatchDue } from "../vendor/push-lib.js";
+import { ensurePushTables, getVapidKeys, dispatchDue, ackDose } from "../vendor/push-lib.js";
 
 function createD1HttpClient({ accountId, apiToken, databaseId }) {
   const endpoint = `https://api.cloudflare.com/client/v4/accounts/${accountId}/d1/database/${databaseId}/query`;
@@ -124,6 +124,18 @@ export default async function handler(req, res) {
       await db.prepare("DELETE FROM push_subs WHERE endpoint = ?").bind(endpoint).run();
     }
     return res.status(200).json({ ok: true });
+  }
+
+  if (action === "ack") {
+    const endpoint = String(body.endpoint || "").trim();
+    const key = String(body.key || "").trim();
+    if (!endpoint || !key) return res.status(400).json({ error: "endpoint و key مطلوبين" });
+    try {
+      const result = await ackDose(db, endpoint, key);
+      return res.status(200).json({ ok: true, ...result });
+    } catch {
+      return res.status(500).json({ error: "تعذر تأكيد الجرعة" });
+    }
   }
 
   if (action === "dispatch") {

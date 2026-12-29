@@ -382,6 +382,23 @@ async function ensureNotifyPermission() {
     }
   } catch { /* notifications غير متاحة في المتصفح ده */ }
 }
+
+// تأكيد جرعة للسيرver: لما المستخدم يأكد الجرعة، بنعلم السيرفر عشان مايبعت تاني.
+async function ackPushDose(medId, slot) {
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    const sub = await reg.pushManager.getSubscription();
+    if (!sub) return;
+    const date = todayKey();
+    const key = `${date}|${slotMinutes(slot)}|${medId}`;
+    await fetch("/api/push", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "ack", endpoint: sub.endpoint, key })
+    });
+  } catch { /* تجاهل أخطاء التأكيد — الواجهة بتشتغل عادي */ }
+}
 async function sendNotify(title, body) {
   try {
     const icon = `${location.origin}/icon-192.png`;
@@ -418,6 +435,8 @@ function checkReminders(now = new Date()) {
         sendNotify(`وقت دواء ${m.name}`, `${fmtSlot(slot)} — ${m.dose}`);
         speak(`وقت دواء ${m.name}. ${m.dose}. الساعة ${fmtSlot(slot)}`);
         reminder = { medId: m.id, name: m.name, dose: m.dose, time: fmtSlot(slot) };
+        // نعلم السيرفر إن الجرعة دي اتعرّضت (عشان مايبعت تاني لو المستخدم أكدها).
+        ackPushDose(m.id, slot);
         // الكاميرا مفتوحة؟ ما نبصلش render عشان ما نوقفش التصوير.
         if (view !== "camera") render();
       }
@@ -1316,6 +1335,8 @@ function bind() {
         save();
         updateTodayAdherence();
         reminder = null;
+        // نعلم السيرفر إن الجرعة دي اتأكدت (عشان مايبعت تنبيه تاني).
+        ackPushDose(m.id, d.slot);
         toast("تمام، اتسجلت الجرعة");
         if (a === "alarmtaken") go(homeForRole()); else render();
       } else if (m.id) {
@@ -1485,7 +1506,12 @@ if (view === "admin") checkAdminSession();
 else restoreGoogleSession();
 startReminderLoop();
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
-  navigator.serviceWorker.register("sw.js").then(() => syncPushSubscription()).catch(() => {});
+  navigator.serviceWorker.register("sw.js").then(async () => {
+    // لو الإذن ممنوح مسبقًا، بنتأكد من إن في اشتراك Push فعلاً (حتى لو اتعمل في زيارة سابقة).
+    if (("Notification" in window) && Notification.permission === "granted") {
+      await subscribePush();
+    }
+  }).catch(() => {});
 }
 
 async function restoreGoogleSession() {
