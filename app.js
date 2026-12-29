@@ -257,6 +257,7 @@ function toast(text) {
   setTimeout(() => d.remove(), 3200);
 }
 let voiceAudio = null;
+let voiceRequestId = 0;
 let alarmLoop = null;
 let alarmWakeLock = null;
 const voiceCache = new Map();
@@ -271,17 +272,20 @@ function speakFallback(text, onEnd) {
   } catch { onEnd?.(); }
 }
 async function speak(text, onEnd) {
+  const requestId = ++voiceRequestId;
+  voiceAudio?.pause(); try { speechSynthesis.cancel(); } catch {}
   try {
-    let url = voiceCache.get(text);
+    let url = voiceCache.get(`v2:${text}`);
     if (!url) {
       const r = await fetch("/api/voice", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
       if (!r.ok) throw new Error("voice");
-      url = URL.createObjectURL(await r.blob()); voiceCache.set(text, url);
+      url = URL.createObjectURL(await r.blob()); voiceCache.set(`v2:${text}`, url);
     }
+    if (requestId !== voiceRequestId) return;
     voiceAudio?.pause(); voiceAudio = new Audio(url); voiceAudio.volume = 1;
     voiceAudio.onended = () => onEnd?.(); voiceAudio.onerror = () => speakFallback(text, onEnd);
     await voiceAudio.play();
-  } catch { speakFallback(text, onEnd); }
+  } catch { if (requestId === voiceRequestId) speakFallback(text, onEnd); }
 }
 function alarmChime() {
   try {
