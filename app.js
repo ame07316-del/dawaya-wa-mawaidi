@@ -239,9 +239,14 @@ function updateTodayAdherence() {
 }
 function filterAppts() {
   const list = S.appts || [];
-  if (filter === "الشهر") return list;
-  if (filter === "اليوم") return list.filter(a => a.scope === "اليوم" || /اليوم|الآن/.test(a.when || ""));
-  return list;
+  const start = new Date(); start.setHours(0, 0, 0, 0);
+  const days = filter === "اليوم" ? 1 : filter === "الأسبوع" ? 7 : 31;
+  const end = new Date(start.getTime() + days * 864e5);
+  return list.filter(a => {
+    if (!a.date) return filter !== "اليوم" && a.status !== "منتهي";
+    const d = new Date(a.date + "T00:00:00");
+    return d >= start && d < end;
+  });
 }
 function toast(text) {
   document.querySelector(".toast")?.remove();
@@ -793,7 +798,7 @@ function vSon() { if (S.linkedSnapshot) return vLinkedSon();
     const visual = `<article class="card empty-hero"><div class="empty-hero-icon">${ic("heart")}</div><h2>مفيش بيانات لسه</h2><p>أول ما تتضاف أدوية، هنا هيظهر التزام والدك ونسبة الأسبوع.</p></article>`;
     return split(copy, linkJoinCard() + visual, "son-view");
   }
-  const copy = hero("متابعة والدك،<br> وبالك مطمن.", "جرعتين تمت وواحدة قادمة. تقدر تبعث تذكير، وتعديل الأدوية بموافقة من والدك.", `<button class="btn primary" data-act="remind">${ic("bell")} إرسال تذكير</button><button class="text-link" data-go="analytics">شوف التحليلات</button>`);
+  const copy = hero("متابعة والدك،<br> وبالك مطمن.", `${w.taken} جرعة اتأكدت النهارده و${w.missed} لسه. تقدر تبعث تذكير، وتعديل الأدوية بموافقة من والدك.`, `<button class="btn primary" data-act="remind">${ic("bell")} إرسال تذكير</button><button class="text-link" data-go="analytics">شوف التحليلات</button>`);
   const visual = `<article class="card son-card"><div class="progress-ring" style="--progress:${(w.values[(new Date().getDay() + 1) % 7] || 0) * 3.6}deg"><div class="ring-inner"><strong>${w.values[(new Date().getDay() + 1) % 7] || 0}%</strong><span>الالتزام اليوم</span></div></div><div class="son-med"><span class="badge peach">الجرعة القادمة</span><h2 class="med-title">${esc(m.name)}</h2><p class="med-dose">${esc(shortTime(m))} — ${esc(m.dose)}</p><button class="btn secondary" data-go="meds">شوف جرعات اليوم</button></div></article>`;
   return split(copy, linkJoinCard() + visual, "son-view");
 }
@@ -1046,8 +1051,7 @@ function moreLinks() {
   const items = [
     ["analytics", "التحليلات", "chart"],
     ["account", "حسابك", "user"],
-    ["roles", "تبديل الواجهة", "half"],
-    ["admin", "دخول الأدمن", "lock"]
+    ["roles", "تبديل الواجهة", "half"]
   ];
   return `<div class="more-links" aria-label="روابط إضافية"><span class="more-label">المزيد</span>${items.map(([target, label, icon]) => `<button class="more-link" data-go="${target}">${ic(icon)} ${label}</button>`).join("")}${S.demo ? `<button class="more-link demo-off" data-act="exitdemo">${ic("alert")} خروج من الوضع التجريبي</button>` : `<button class="more-link" data-act="demo">${ic("play")} الوضع التجريبي</button>`}</div>`;
 }
@@ -1459,7 +1463,7 @@ function bind() {
   const shm = $("#shootMain"); if (shm) shm.onclick = shoot;
   const pk = $("#pick"); if (pk) pk.onclick = () => $("#file")?.click();
   const rd = $("#read"); if (rd) rd.onclick = readPhoto;
-  const lf = $("#linkform"); if (lf) lf.onsubmit = e => { e.preventDefault(); const code = String(new FormData(lf).get("linkcode") || "").trim(); if (!code) { toast("من فضلك ادخل كود الربط"); return; } if (code.startsWith("DW1")) { try { S.linkCodeSon = code; S.linkedSnapshot = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob((code.slice(3).replace(/-/g, "+").replace(/_/g, "/") + "===").slice(0, Math.ceil(code.slice(3).length / 4) * 4)), c => c.charCodeAt(0))))); save(); render(); toast("اتربط الحساب وظهر التحليل"); } catch { toast("الكود مش صحيح أو ناقص"); } return; } toast("جاري الربط…"); fetch("/api/link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "join", code }) }).then(r => r.json()).then(j => { if (!j.ok) throw 0; S.linkCodeSon = code; S.linkedSnapshot = j.snapshot; save(); render(); toast("اتربط الحساب وظهر التحليل"); }).catch(() => toast("الكود مش صحيح أو انتهت صلاحيته")); }; const aa = $("#addappt");
+  const lf = $("#linkform"); if (lf) lf.onsubmit = e => { e.preventDefault(); const code = String(new FormData(lf).get("linkcode") || "").trim(); if (!code) { toast("من فضلك ادخل كود الربط"); return; } if (code.startsWith("DW1")) { try { S.linkCodeSon = code; S.linkedSnapshot = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob((code.slice(3).replace(/-/g, "+").replace(/_/g, "/") + "===").slice(0, Math.ceil(code.slice(3).length / 4) * 4)), c => c.charCodeAt(0)))); save(); render(); toast("اتربط الحساب وظهر التحليل"); } catch { toast("الكود مش صحيح أو ناقص"); } return; } toast("جاري الربط…"); fetch("/api/link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "join", code }) }).then(r => r.json()).then(j => { if (!j.ok) throw 0; S.linkCodeSon = code; S.linkedSnapshot = j.snapshot; save(); render(); toast("اتربط الحساب وظهر التحليل"); }).catch(() => toast("الكود مش صحيح أو انتهت صلاحيته")); }; const aa = $("#addappt");
   if (aa) aa.onclick = () => showApptForm(); if (false) {
     $("#apptform").innerHTML = `<article class="card appt-form-card"><form id="af"><label>الموعد<input name="title" required placeholder="دكتور القلب"></label><div class="form-row"><label>إمتى<input name="when" required placeholder="بكرة 6:00 مساءً"></label><label>المكان<input name="place" placeholder="عيادة الدكتور"></label></div><div class="form-row"><label>اليوم<input name="day" placeholder="بكرة"></label><label>الميعاد<input name="time" placeholder="6:00 م"></label></div><button class="btn primary" type="submit">حفظ الموعد</button></form></article>`;
     $("#af").onsubmit = e => {
