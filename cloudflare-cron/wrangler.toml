@@ -7,3 +7,6 @@ crons = ["* * * * *"]
 
 [vars]
 PUSH_DISPATCH_URL = "https://dawaya-wa-mawaidi.vercel.app/api/push"
+
+[observability]
+enabled = true
