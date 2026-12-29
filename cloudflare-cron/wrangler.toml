@@ -1,0 +1,9 @@
+name = "dawaya-push-cron"
+main = "src/index.js"
+compatibility_date = "2026-12-29"
+
+[triggers]
+crons = ["* * * * *"]
+
+[vars]
+PUSH_DISPATCH_URL = "https://dawaya-wa-mawaidi.vercel.app/api/push"
