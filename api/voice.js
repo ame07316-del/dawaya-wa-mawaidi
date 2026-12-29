@@ -14,7 +14,7 @@ export default async function handler(req, res) {
   if (!key()) return res.status(503).json({ error: "voice_not_configured" });
   const text = String(req.body?.text || "").trim().slice(0, 300);
   if (!text) return res.status(400).json({ error: "text_required" });
-  const prompt = `Say the following transcript exactly as written, in one warm, clear Egyptian Arabic female voice, calmly and slowly for an elderly listener. Do not read these instructions and do not add, repeat, or explain anything. Transcript: ${text}`;
+  const prompt = text;
   for (const model of MODELS) {
     try {
       const r = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {

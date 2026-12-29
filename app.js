@@ -275,11 +275,11 @@ async function speak(text, onEnd) {
   const requestId = ++voiceRequestId;
   voiceAudio?.pause(); try { speechSynthesis.cancel(); } catch {}
   try {
-    let url = voiceCache.get(`v2:${text}`);
+    let url = voiceCache.get(`v3:${text}`);
     if (!url) {
       const r = await fetch("/api/voice", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text }) });
       if (!r.ok) throw new Error("voice");
-      url = URL.createObjectURL(await r.blob()); voiceCache.set(`v2:${text}`, url);
+      url = URL.createObjectURL(await r.blob()); voiceCache.set(`v3:${text}`, url);
     }
     if (requestId !== voiceRequestId) return;
     voiceAudio?.pause(); voiceAudio = new Audio(url); voiceAudio.volume = 1;
