@@ -297,6 +297,139 @@ function buildPushSchedule() {
   return out;
 }
 
+const FCM_TOKEN_KEY = "dawaya_fcm_token";
+let fcmMessagingInstance = null;
+
+function getStoredFcmToken() {
+  try { return localStorage.getItem(FCM_TOKEN_KEY) || ""; } catch { return ""; }
+}
+function setStoredFcmToken(token) {
+  try {
+    if (token) localStorage.setItem(FCM_TOKEN_KEY, token);
+    else localStorage.removeItem(FCM_TOKEN_KEY);
+  } catch { /* ignore */ }
+}
+function isIosDevice() {
+  const ua = navigator.userAgent || "";
+  return /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+}
+function isStandalonePwa() {
+  return Boolean(window.navigator.standalone || window.matchMedia?.("(display-mode: standalone)").matches);
+}
+
+async function subscribeFcm(force = false) {
+  if (!location.protocol.startsWith("http")) return false;
+  if (!("serviceWorker" in navigator) || !("Notification" in window)) return false;
+  if (Notification.permission !== "granted") return false;
+  if (typeof window.firebase === "undefined" || !window.firebase?.messaging) return false;
+  try {
+    const cfg = await fetch("/api/push", { credentials: "same-origin" }).then(r => r.json());
+    const fcm = cfg?.fcm;
+    if (!fcm?.configured || !fcm?.config || !fcm?.vapidKey) return false;
+
+    if (!window.firebase.apps.length) {
+      window.firebase.initializeApp(fcm.config);
+    }
+    if (!fcmMessagingInstance) {
+      fcmMessagingInstance = window.firebase.messaging();
+      fcmMessagingInstance.onMessage(payload => {
+        const title = payload?.notification?.title || payload?.data?.title || "دوايا ومواعيدي";
+        const body = payload?.notification?.body || payload?.data?.body || "حان وقت جرعتك";
+        toast(`${title} — ${body}`);
+        speak(`${title}. ${body}`);
+      });
+    }
+
+    const qs = new URLSearchParams(fcm.config).toString();
+    const swReg = await navigator.serviceWorker.register(`/firebase-messaging-sw.js?${qs}`, {
+      scope: "/firebase-cloud-messaging-push-scope"
+    });
+    const token = await fcmMessagingInstance.getToken({
+      vapidKey: fcm.vapidKey,
+      serviceWorkerRegistration: swReg
+    });
+    if (!token) return false;
+
+    const prevToken = getStoredFcmToken();
+    setStoredFcmToken(token);
+    if (prevToken === token && !force) {
+      return await syncFcmToken(token);
+    }
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const res = await fetch("/api/push", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "fcm_subscribe",
+        token,
+        tz,
+        userId: googleUser?.id || "",
+        schedule: buildPushSchedule()
+      })
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function syncFcmToken(existingToken = null) {
+  if (!location.protocol.startsWith("http")) return false;
+  const token = existingToken || getStoredFcmToken();
+  if (!token) return false;
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+    const res = await fetch("/api/push", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        action: "fcm_sync",
+        token,
+        tz,
+        userId: googleUser?.id || "",
+        schedule: buildPushSchedule()
+      })
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function enableMedicationAlarm() {
+  if (isIosDevice() && !isStandalonePwa()) {
+    toast("على الآيفون: أضف الموقع للشاشة الرئيسية من Safari الأول");
+    return false;
+  }
+  if (!("Notification" in window)) {
+    toast("المتصفح ده لا يدعم التنبيهات");
+    return false;
+  }
+  if (Notification.permission === "denied") {
+    toast("التنبيهات مرفوضة في المتصفح — فعّلها من إعدادات الموقع");
+    render();
+    return false;
+  }
+  try {
+    const p = Notification.permission === "granted" ? "granted" : await Notification.requestPermission();
+    if (p !== "granted") {
+      toast("لم يتم تفعيل التنبيهات — تقدر تفعّلها في أي وقت");
+      render();
+      return false;
+    }
+    const fcmOk = await subscribeFcm(true);
+    if (!fcmOk) await subscribePush(true);
+    toast("تم تفعيل منبه الأدوية — هتوصلك التنبيهات في ميعاد كل جرعة");
+    render();
+    return true;
+  } catch {
+    toast("تعذر تفعيل التنبيهات في المتصفح ده");
+    return false;
+  }
+}
+
 async function subscribePush(force = false) {
   if (!location.protocol.startsWith("http")) return false;
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) return false;
@@ -334,6 +467,7 @@ async function subscribePush(force = false) {
 }
 
 async function syncPushSubscription(existingSub = null) {
+  await syncFcmToken();
   if (!location.protocol.startsWith("http")) return false;
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) return false;
   try {
@@ -383,19 +517,29 @@ async function ensureNotifyPermission() {
       if (p === "granted") toast("التنبيهات اتعملت — هتوصلك في ميعاد كل جرعة حتى لو الصفحة مقفولة");
     }
     if (Notification.permission === "granted") {
-      await subscribePush();
+      const fcmOk = await subscribeFcm();
+      if (!fcmOk) await subscribePush();
     }
   } catch { /* notifications غير متاحة في المتصفح ده */ }
 }
 
-// تأكيد جرعة للسيرver: لما المستخدم يأكد الجرعة، بنعلم السيرفر عشان مايبعت تاني.
+// تأكيد جرعة للسيرفر: لما المستخدم يأكد الجرعة، بنعلم السيرفر عشان مايبعت تاني.
 async function ackPushDose(medId, slot) {
+  const date = todayKey();
+  const key = `${date}|${slotMinutes(slot)}|${medId}`;
+  const fcmToken = getStoredFcmToken();
+  if (fcmToken) {
+    fetch("/api/push", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "fcm_ack", token: fcmToken, key })
+    }).catch(() => {});
+  }
   try {
     const reg = await navigator.serviceWorker.ready;
     const sub = await reg.pushManager.getSubscription();
     if (!sub) return;
-    const date = todayKey();
-    const key = `${date}|${slotMinutes(slot)}|${medId}`;
     await fetch("/api/push", {
       method: "POST",
       credentials: "same-origin",
@@ -601,6 +745,36 @@ function allDoneCard() {
   </article>`;
 }
 
+function alarmBanner() {
+  if (isIosDevice() && !isStandalonePwa()) {
+    return `<div class="card alarm-banner ios-banner" role="region" aria-label="تنبيه خاص بهواتف الآيفون">
+      <div class="alarm-banner-body">
+        <strong>${ic("bell")} لتفعيل منبه الأدوية على الآيفون (iOS)</strong>
+        <p>افتح الموقع من متصفح <b>Safari</b> ← اضغط على زر <b>المشاركة</b> (⬆️) ← اختر <b>«إضافة إلى الشاشة الرئيسية»</b> (Add to Home Screen)، ثم افتح التطبيق من الأيقونة الجديدة واضغط تفعيل المنبه.</p>
+      </div>
+    </div>`;
+  }
+  if (!("Notification" in window)) return "";
+  if (Notification.permission === "granted") {
+    return `<div class="alarm-status-pill" role="status">${ic("bell")} منبه الأدوية مفعّل ✓</div>`;
+  }
+  if (Notification.permission === "denied") {
+    return `<div class="card alarm-banner denied-banner" role="region" aria-label="التنبيهات مرفوضة">
+      <div class="alarm-banner-body">
+        <strong>${ic("bell")} منبه الأدوية متوقف في المتصفح</strong>
+        <p>اسمح بالإشعارات من إعدادات الموقع في المتصفح عشان توصلك تنبيهات الجرعات في ميعادها.</p>
+      </div>
+    </div>`;
+  }
+  return `<div class="card alarm-banner" role="region" aria-label="تفعيل منبه الأدوية">
+    <div class="alarm-banner-body">
+      <strong>عايز التنبيهات توصلك حتى لو الصفحة مقفولة؟</strong>
+      <p>اضغط على الزر لتفعيل منبه الأدوية في ميعاد كل جرعة.</p>
+    </div>
+    <button class="btn primary alarm-enable-btn" type="button" data-act="enable-alarm">${ic("bell")} تفعيل منبه الأدوية</button>
+  </div>`;
+}
+
 function vElder() {
   const m = next();
   const a = S.appts[0];
@@ -609,12 +783,13 @@ function vElder() {
     const slots = doseSlots(x);
     return !slots.length || slots.every(s => isTaken(x, s, date));
   });
+  const banner = alarmBanner();
   if (allTaken) {
     const doneCopy = hero(
       "خلصت جرعات النهاردة،<br>برافو عليك.",
       "كل الأدوية اتأكدت. مش محتاج تعمل حاجة تانية دلوقتي.",
       `<button class="btn secondary" data-go="meds">${ic("pill")} شوف أدويتك</button>`,
-      a ? `<p class="upcoming">موعدك القادم: ${esc(a.title)} — ${esc(a.when)}</p>` : ""
+      (a ? `<p class="upcoming">موعدك القادم: ${esc(a.title)} — ${esc(a.when)}</p>` : "") + banner
     );
     return split(doneCopy, allDoneCard(), "elder-view");
   }
@@ -622,7 +797,7 @@ function vElder() {
     "جرعة واحدة واضحة،<br>من غير لخبطة.",
     "كل اللي تحتاجه قدامك بخط كبير، وزر واحد واضح لتأكيد الجرعة.",
     `<button class="btn secondary" data-act="voice">${ic("vol")} اسمع اسم الدواء</button>`,
-    a ? `<p class="upcoming">موعدك القادم: ${esc(a.title)} — ${esc(a.when)}</p>` : ""
+    (a ? `<p class="upcoming">موعدك القادم: ${esc(a.title)} — ${esc(a.when)}</p>` : "") + banner
   );
   return split(copy, nextCard(m), "elder-view");
 }
@@ -1364,6 +1539,7 @@ function bind() {
     if (a === "retryread") { if (photo) readPhoto(); else startCamera(); }
     if (a === "retake") { photo = null; readError = ""; render(); }
     if (a === "testnotify") await testNotify(m);
+    if (a === "enable-alarm") await enableMedicationAlarm();
     if (a === "install-app") {
       if (deferredInstallPrompt) {
         deferredInstallPrompt.prompt();
@@ -1519,7 +1695,8 @@ if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
   navigator.serviceWorker.register("sw.js").then(async () => {
     // لو الإذن ممنوح مسبقًا، بنتأكد من إن في اشتراك Push فعلاً (حتى لو اتعمل في زيارة سابقة).
     if (("Notification" in window) && Notification.permission === "granted") {
-      await subscribePush();
+      const fcmOk = await subscribeFcm();
+      if (!fcmOk) await subscribePush();
     }
   }).catch(() => {});
 }

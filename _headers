@@ -5,3 +5,6 @@
 
 /sw.js
   Cache-Control: no-cache
+
+/firebase-messaging-sw.js
+  Cache-Control: no-cache

@@ -65,6 +65,14 @@
 | `GEMINI_API_KEY` | قراءة الروشتة |
 | `ADMIN_TOKEN` | دخول لوحة الأدمن |
 | `GOOGLE_CLIENT_ID` | تسجيل الدخول بـ Google |
+| `FIREBASE_API_KEY` | مفتاح Firebase للواجهة (FCM) |
+| `FIREBASE_AUTH_DOMAIN` | نطاق Firebase (اختياري، افتراضي `<projectId>.firebaseapp.com`) |
+| `FIREBASE_PROJECT_ID` | معرّف مشروع Firebase |
+| `FIREBASE_MESSAGING_SENDER_ID` | رقم المرسل (Messaging Sender ID) |
+| `FIREBASE_APP_ID` | معرّف التطبيق (App ID) |
+| `FIREBASE_VAPID_KEY` | مفتاح Web Push certificate من Firebase Console |
+| `FIREBASE_SERVICE_ACCOUNT` | ملف Service Account JSON (أو Base64) لإرسال إشعارات FCM HTTP v1 من السيرفر |
+| `PUSH_CRON_SECRET` | كلمة سر لتشغيل Cron Job إرسال التنبيهات (`/api/push` مع `action: "dispatch"`) |
 
 ## التشغيل المحلي
 
