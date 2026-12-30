@@ -222,7 +222,7 @@ function exitDemo() {
 
 function weekly() {
   const values = S.weekly.length === 7 ? S.weekly.map(Number) : blankState().weekly;
-  const avg = Math.round(values.reduce((a, b) => a + b, 0) / values.length);
+  const elapsed = values.slice(0, dayIndexOf(todayKey()) + 1); const avg = elapsed.length ? Math.round(elapsed.reduce((a, b) => a + b, 0) / elapsed.length) : 0;
   const date = todayKey();
   const total = S.meds.reduce((n, m) => n + doseSlots(m).length, 0);
   const taken = S.meds.reduce((n, m) => n + slotsTaken(m, date), 0);
@@ -620,6 +620,7 @@ async function testNotify(m) {
 }
 // الفحص الدوري: كل 30 ثانية بنشوف لو فيه ميعاد جرعة قريب (في دقيقتين) ومتاخدش.
 function checkReminders(now = new Date()) {
+  if (reminder) { const rm = S.meds.find(x => x.id === reminder.medId); if (!rm || !reminder.slot || isTaken(rm, reminder.slot, todayKey(now))) { reminder = null; stopAlarmLoop(); if (!document.querySelector("#medform,#af")) render(); } }
   if (!hasMeds()) return;
   const date = todayKey(now);
   const nowMin = now.getHours() * 60 + now.getMinutes();
@@ -633,7 +634,7 @@ function checkReminders(now = new Date()) {
         reminder = { key, medId: m.id, slot, name: m.name, dose: m.dose, time: fmtSlot(slot) };
         startAlarmLoop(`يا حاج، وقت دواء ${m.name}. ${m.dose}. الساعة ${fmtSlot(slot)}. من فضلك خد الدواء وبعدين دوس أخدته.`);
         // الكاميرا مفتوحة؟ ما نبصلش render عشان ما نوقفش التصوير.
-        if (view !== "camera") render();
+        if (view !== "camera" && !document.querySelector("#medform,#af")) render();
       }
     }
   }
@@ -1346,13 +1347,13 @@ function installBanner() {
 addEventListener("beforeinstallprompt", e => {
   e.preventDefault();
   deferredInstallPrompt = e;
-  if (view !== "camera") render();
+  if (view !== "camera" && !document.querySelector("#medform,#af")) render();
 });
 addEventListener("appinstalled", () => {
   deferredInstallPrompt = null;
   try { localStorage.setItem(INSTALL_DISMISSED_KEY, "1"); } catch {}
   toast("تمام، التطبيق اتثبت على جهازك");
-  if (view !== "camera") render();
+  if (view !== "camera" && !document.querySelector("#medform,#af")) render();
 });
 
 function render() {
@@ -1388,7 +1389,7 @@ function go(v) {
     adminError = "";
   }
   syncRoleToView();
-  if (!keepEdit) { editId = null; doseTimes = null; }
+  if (!keepEdit) { editId = null; doseTimes = null; medDraft = null; }
   if (location.hash.slice(1) !== v) location.hash = v;
   render();
   if (v === "admin") checkAdminSession();
@@ -1539,7 +1540,7 @@ function saveReview() {
   toast("اتحفظت الأدوية والمواعيد");
 }
 
-function linkSnapshot() { return { name: googleUser?.name || "والدك", weekly: S.weekly, meds: S.meds.map(m => ({ name: m.name, dose: m.dose, type: m.type || "", qty: m.qty, times: doseSlots(m).map(s => s.time), takenToday: doseSlots(m).filter(s => isTaken(m, s)).length, totalToday: doseSlots(m).length })), appts: S.appts.map(a => ({ title: a.title, when: a.when, day: a.day, time: a.time, place: a.place, date: a.date || "", status: a.status })), updatedAt: Date.now() }; }
+function linkSnapshot() { return { name: googleUser?.name || "والدك", weekly: S.weekly, meds: S.meds.map(m => ({ name: m.name, dose: m.dose, type: m.type || "", qty: m.qty, times: doseSlots(m).map(s => fmtSlot(s)), takenToday: doseSlots(m).filter(s => isTaken(m, s, todayKey())).length, totalToday: doseSlots(m).length })), appts: S.appts.map(a => ({ title: a.title, when: a.when, day: a.day, time: a.time, place: a.place, date: a.date || "", status: a.status })), updatedAt: Date.now() }; }
 let _linkSyncT = null; function syncLink() { if (!S.linkCode || !S.linkOwner || S.demo) return; clearTimeout(_linkSyncT); _linkSyncT = setTimeout(() => { fetch("/api/link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "update", code: S.linkCode, ownerToken: S.linkOwner, snapshot: linkSnapshot() }) }).catch(() => {}); }, 800); }
 function linkJoinCard() { return `<article class="card account-summary"><h2>ربط حساب والدك</h2><p class="muted">ادخل كود الربط اللي والدك ولّده من حسابه عشان يظهر لك تحليله الفعلي.</p><form id="linkform" novalidate><label>كود الربط<textarea name="linkcode" autocomplete="off" rows="3" placeholder="الصق كود الربط هنا"></textarea></label><button class="btn primary">ربط وعرض التحليل</button></form></article>`; }
 function vLinkedSon() { const p = S.linkedSnapshot; const vals = Array.isArray(p.weekly) ? p.weekly : []; const today = vals[(new Date().getDay() + 1) % 7] || 0; const avg = vals.length ? Math.round(vals.reduce((a, b) => a + (+b || 0), 0) / vals.length) : 0; return `<section class="view son-view"><div class="account-heading"><div><span class="eyebrow">حساب الابن</span><h1>تحليل ${esc(p.name || "والدك")}</h1><p class="hero-desc">آخر تحديث: ${p.updatedAt ? new Date(p.updatedAt).toLocaleString("ar-EG") : "—"}</p></div></div><div class="account-grid"><article class="card account-summary"><h2>الالتزام</h2><div class="admin-kpis"><div><strong>${today}%</strong><span>النهارده</span></div><div><strong>${avg}%</strong><span>متوسط الأسبوع</span></div><div><strong>${(p.meds || []).length}</strong><span>أدوية</span></div><div><strong>${(p.appts || []).length}</strong><span>مواعيد</span></div></div><button class="btn secondary" data-act="refreshlink">تحديث التحليل</button> <button class="btn secondary" data-act="unlinkson">فك الربط</button></article><article class="card"><h2>الأدوية والجرعات</h2>${(p.meds || []).length ? p.meds.map(m => `<p><strong>${esc(m.name)}</strong> — ${esc(m.dose || "")} · ${(m.times || []).map(esc).join("، ")} · اتأكد ${m.takenToday || 0} من ${m.totalToday || 0} النهارده · المخزون ${esc(m.qty ?? "—")} ${esc(unit(m))}</p>`).join("") : "<p class=\"muted\">مفيش أدوية مسجلة.</p>"}</article><article class="card"><h2>المواعيد</h2>${(p.appts || []).length ? p.appts.map(a => `<p><strong>${esc(a.title)}</strong> — ${esc(a.when || a.day || "")} ${esc(a.time || "")} · ${esc(a.place || "")}</p>`).join("") : "<p class=\"muted\">مفيش مواعيد مسجلة.</p>"}</article></div></section>`; }
@@ -1587,9 +1588,9 @@ function bind() {
         toast(doseSlots(m).length ? "كل جرعات الدواء ده اتأكدت" : "مفيش ميعاد محفوظ للدواء ده — عدّل الميعاد");
       }
     }
-    if (a === "voice") { const slot = nextDose(m)?.slot || { time: "09:00", period: "صباحًا" }; speak(`ميعاد دواء ${m.name}، ${m.dose}، الساعة ${fmtSlot(slot)}`); }
+    if (a === "voice") { const mf = $("#medform"); const d = mf ? new FormData(mf) : null; const name = d ? String(d.get("name") || "").trim() || m.name : m.name; const dose = d ? String(d.get("dose") || "").trim() || m.dose : m.dose; const slot = doseTimes?.[0] || nextDose(m)?.slot || { time: "09:00", period: "صباحًا" }; speak(`ميعاد دواء ${name}، ${dose}، الساعة ${fmtSlot(slot)}`); }
     if (a === "remind") toast("الإرسال للابن لسه مش مفعّل في النسخة دي");
-    if (a === "copycode") { navigator.clipboard?.writeText(S.linkCode || "").then(() => toast("اتنسخ كود الربط")).catch(() => toast("انسخ الكود يدويًا")); } if (a === "genlink") { toast("جاري توليد الكود…"); fetch("/api/link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create", snapshot: linkSnapshot() }) }).then(r => r.json()).then(j => { if (!j.ok) throw new Error(j.error || "link_failed"); S.linkCode = j.code; S.linkOwner = j.ownerToken; save(); render(); toast("اتولّد كود الربط، ابعته لابنك"); }).catch(() => { S.linkCode = "DW1" + btoa(unescape(encodeURIComponent(JSON.stringify(linkSnapshot())))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); S.linkOwner = "local"; save(); render(); toast("اتولّد كود الربط، انسخه وابعته لابنك"); }); } if (a === "revokelink") { fetch("/api/link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "revoke", code: S.linkCode, ownerToken: S.linkOwner }) }).catch(() => {}); S.linkCode = ""; S.linkOwner = ""; save(); render(); toast("اتلغى الربط"); } if (a === "unlinkson") { S.linkedSnapshot = null; S.linkCodeSon = ""; save(); render(); toast("اتفك الربط"); } if (a === "refreshlink") { fetch("/api/link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "join", code: S.linkCodeSon }) }).then(r => r.json()).then(j => { if (!j.ok) throw 0; S.linkedSnapshot = j.snapshot; save(); render(); toast("اتحدث التحليل"); }).catch(() => toast("معرفناش نحدّث التحليل")); } if (a === "summary") { if (S.linkCode) { syncLink(); toast("التحليل بيتبعت تلقائيًا لابنك المرتبط"); } else toast("ولّد كود ربط من حسابك الأول عشان ابنك يشوف التحليل"); }
+    if (a === "copycode") { navigator.clipboard?.writeText(S.linkCode || "").then(() => toast("اتنسخ كود الربط")).catch(() => toast("انسخ الكود يدويًا")); } if (a === "genlink") { toast("جاري توليد الكود…"); fetch("/api/link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create", snapshot: linkSnapshot() }) }).then(r => r.json()).then(j => { if (!j.ok) throw new Error(j.error || "link_failed"); S.linkCode = j.code; S.linkOwner = j.ownerToken; save(); render(); toast("اتولّد كود الربط، ابعته لابنك"); }).catch(() => { S.linkCode = "DW1" + btoa(unescape(encodeURIComponent(JSON.stringify(linkSnapshot())))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); S.linkOwner = "local"; save(); render(); toast("اتولّد كود الربط، انسخه وابعته لابنك"); }); } if (a === "revokelink") { fetch("/api/link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "revoke", code: S.linkCode, ownerToken: S.linkOwner }) }).catch(() => {}); S.linkCode = ""; S.linkOwner = ""; save(); render(); toast("اتلغى الربط"); } if (a === "unlinkson") { S.linkedSnapshot = null; S.linkCodeSon = ""; save(); render(); toast("اتفك الربط"); } if (a === "refreshlink") { if (/^DW1/i.test(S.linkCodeSon || "")) { toast("الكود ده لقطة ثابتة، ولّد كود جديد من حساب الأب عشان تحدّث التحليل"); return; } fetch("/api/link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "join", code: S.linkCodeSon }) }).then(r => r.json()).then(j => { if (!j.ok) throw 0; S.linkedSnapshot = j.snapshot; save(); render(); toast("اتحدث التحليل"); }).catch(() => toast("معرفناش نحدّث التحليل")); } if (a === "summary") { if (S.linkCode) { syncLink(); toast("التحليل بيتبعت تلقائيًا لابنك المرتبط"); } else toast("ولّد كود ربط من حسابك الأول عشان ابنك يشوف التحليل"); }
     if (a === "savereview") saveReview();
     if (a === "admin-logout") adminLogout();
     if (a === "demo") enterDemo();
@@ -1617,8 +1618,8 @@ function bind() {
     if (a === "reminder-taken") {
       const rm = S.meds.find(x => x.id === reminder?.medId);
       if (rm) {
-        const d = nextDose(rm);
-        if (d?.slot) { rm.takenTimes = rm.takenTimes || {}; rm.takenTimes[takenKey(todayKey(), d.slot)] = Date.now(); save(); updateTodayAdherence(); }
+        const slot = reminder?.slot || nextDose(rm)?.slot;
+        if (slot && !isTaken(rm, slot, todayKey())) { rm.takenTimes = rm.takenTimes || {}; rm.takenTimes[takenKey(todayKey(), slot)] = Date.now(); if ((Number(rm.qty) || 0) > 0) rm.qty = Math.max(0, Number(rm.qty) - 1); save(); updateTodayAdherence(); }
       }
       const ackSlot = reminder?.slot; reminder = null; stopAlarmLoop(); if (rm && ackSlot) ackPushDose(rm.id, ackSlot);
       render();
@@ -1665,7 +1666,7 @@ function bind() {
       const inp = mf.querySelector(`input[name="time${i}"]`);
       if (!inp) break;
       const v = String(inp.value || "").trim();
-      if (v) times.push({ id: `${Date.now()}-t${i}`, time: v.slice(0, 5), period: doseTimes[i]?.period || "صباحًا" });
+      if (v) { let [hh, mm] = v.slice(0, 5).split(":").map(Number); let period = doseTimes[i]?.period || "صباحًا"; if (hh >= 12) { period = hh < 17 ? "ظهرًا" : "مساءً"; hh = hh % 12 || 12; } times.push({ id: `${Date.now()}-t${i}`, time: `${String(hh).padStart(2, "0")}:${String(mm || 0).padStart(2, "0")}`, period }); }
     }
     if (!times.length) { toast("اختار ميعاد واحد للدواء عشان يوصله التنبيه"); return; }
     const wasEditing = editId !== null;
