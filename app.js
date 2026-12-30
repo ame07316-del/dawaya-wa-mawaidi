@@ -1555,8 +1555,50 @@ function saveReview() {
   toast("اتحفظت الأدوية والمواعيد");
 }
 
-function linkSnapshot() { return { name: googleUser?.name || "والدك", weekly: S.weekly, meds: S.meds.map(m => ({ name: m.name, dose: m.dose, type: m.type || "", qty: m.qty, times: doseSlots(m).map(s => fmtSlot(s)), takenToday: doseSlots(m).filter(s => isTaken(m, s, todayKey())).length, totalToday: doseSlots(m).length })), appts: S.appts.map(a => ({ title: a.title, when: a.when, day: a.day, time: a.time, place: a.place, date: a.date || "", status: a.status })), updatedAt: Date.now() }; }
-let _linkSyncT = null; function syncLink() { if (!S.linkCode || !S.linkOwner || S.demo) return; clearTimeout(_linkSyncT); _linkSyncT = setTimeout(() => { fetch("/api/link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "update", code: S.linkCode, ownerToken: S.linkOwner, snapshot: linkSnapshot() }) }).catch(() => {}); }, 800); }
+function snapshotMed(m) { return { id: String(m.id || ""), name: m.name, dose: m.dose, type: m.type || "", repeat: m.repeat || "كل يوم", alert: m.alert || "تنبيه صوتي", qty: m.qty, times: doseSlots(m).map(s => fmtSlot(s)), rawTimes: (m.times || []).map(t => ({ id: String(t.id || ""), time: String(t.time || "09:00").slice(0, 5), period: t.period || "صباحًا" })), takenTimes: m.takenTimes || {}, takenToday: doseSlots(m).filter(s => isTaken(m, s, todayKey())).length, totalToday: doseSlots(m).length }; }
+function linkSnapshot() { return { name: googleUser?.name || "والدك", weekly: S.weekly, meds: S.meds.map(snapshotMed), appts: S.appts.map(a => ({ id: String(a.id || ""), title: a.title, when: a.when, day: a.day, time: a.time, time24: a.time24 || "", place: a.place, date: a.date || "", status: a.status })), updatedAt: Date.now() }; }
+function mergeLinkedSnapshot(p) {
+  if (!p || S.demo) return false;
+  let changed = false;
+  for (const m of (p.meds || [])) {
+    if (!m.rawTimes?.length) continue;
+    const key = String(m.id || `${m.name}|${m.dose}|${m.rawTimes.map(t => t.time + t.period).join(",")}`);
+    const existing = S.meds.find(x => String(x.id) === String(m.id) || `${x.name}|${x.dose}|${(x.times || []).map(t => t.time + t.period).join(",")}` === key);
+    const item = { id: existing?.id || (Number(m.id) || Date.now() + Math.floor(Math.random() * 1000)), name: m.name, dose: m.dose, type: m.type || "قرص", repeat: m.repeat || "كل يوم", alert: m.alert || "تنبيه صوتي", qty: Number(m.qty) || 0, times: m.rawTimes, takenTimes: existing?.takenTimes || m.takenTimes || {} };
+    if (!existing) { S.meds.push(item); changed = true; }
+    else if (JSON.stringify({ ...existing, takenTimes: {} }) !== JSON.stringify({ ...item, takenTimes: {} })) { Object.assign(existing, item); changed = true; }
+  }
+  for (const a of (p.appts || [])) {
+    const existing = S.appts.find(x => String(x.id) === String(a.id) || (x.title === a.title && x.date === a.date && x.time === a.time));
+    if (!existing && a.title) { S.appts.push({ ...a, id: Number(a.id) || Date.now() + Math.floor(Math.random() * 1000) }); changed = true; }
+  }
+  if (changed) { localStorage.setItem("dawaya", JSON.stringify(S)); if (typeof render === "function") render(); }
+  return changed;
+}
+async function pullLinkUpdates() {
+  if (!S.linkCode || !S.linkOwner || S.demo) return;
+  try {
+    const r = await fetch("/api/link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "owner-fetch", code: S.linkCode, ownerToken: S.linkOwner }) });
+    const j = await r.json(); if (j.ok) mergeLinkedSnapshot(j.snapshot);
+  } catch {}
+}
+let _linkSyncT = null;
+function syncLink() {
+  if (S.demo) return;
+  clearTimeout(_linkSyncT);
+  _linkSyncT = setTimeout(async () => {
+    try {
+      if (S.linkCode && S.linkOwner) {
+        await pullLinkUpdates();
+        await fetch("/api/link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "update", code: S.linkCode, ownerToken: S.linkOwner, snapshot: linkSnapshot() }) });
+      } else if (S.linkCodeSon && S.linkedSnapshot) {
+        S.linkedSnapshot.updatedAt = Date.now();
+        await fetch("/api/link", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "son-update", code: S.linkCodeSon, snapshot: S.linkedSnapshot }) });
+      }
+    } catch {}
+  }, 800);
+}
+setTimeout(() => { pullLinkUpdates(); setInterval(pullLinkUpdates, 15000); }, 1000);
 function linkJoinCard() { return `<article class="card account-summary"><h2>ربط حساب والدك</h2><p class="muted">ادخل كود الربط اللي والدك ولّده من حسابه عشان يظهر لك تحليله الفعلي.</p><form id="linkform" novalidate><label>كود الربط<textarea name="linkcode" autocomplete="off" rows="3" placeholder="الصق كود الربط هنا"></textarea></label><button class="btn primary">ربط وعرض التحليل</button></form></article>`; }
 function vLinkedSon() { const p = S.linkedSnapshot; const vals = Array.isArray(p.weekly) ? p.weekly : []; const today = vals[(new Date().getDay() + 1) % 7] || 0; const avg = vals.length ? Math.round(vals.reduce((a, b) => a + (+b || 0), 0) / vals.length) : 0; return `<section class="view son-view"><div class="account-heading"><div><span class="eyebrow">حساب الابن</span><h1>تحليل ${esc(p.name || "والدك")}</h1><p class="hero-desc">آخر تحديث: ${p.updatedAt ? new Date(p.updatedAt).toLocaleString("ar-EG") : "—"}</p></div></div><div class="account-grid"><article class="card account-summary"><h2>الالتزام</h2><div class="admin-kpis"><div><strong>${today}%</strong><span>النهارده</span></div><div><strong>${avg}%</strong><span>متوسط الأسبوع</span></div><div><strong>${(p.meds || []).length}</strong><span>أدوية</span></div><div><strong>${(p.appts || []).length}</strong><span>مواعيد</span></div></div><button class="btn secondary" data-act="refreshlink">تحديث التحليل</button> <button class="btn secondary" data-act="unlinkson">فك الربط</button></article><article class="card"><h2>الأدوية والجرعات</h2>${(p.meds || []).length ? p.meds.map(m => `<p><strong>${esc(m.name)}</strong> — ${esc(m.dose || "")} · ${(m.times || []).map(esc).join("، ")} · اتأكد ${m.takenToday || 0} من ${m.totalToday || 0} النهارده · المخزون ${esc(m.qty ?? "—")} ${esc(unit(m))}</p>`).join("") : "<p class=\"muted\">مفيش أدوية مسجلة.</p>"}</article><article class="card"><h2>المواعيد</h2>${(p.appts || []).length ? p.appts.map(a => `<p><strong>${esc(a.title)}</strong> — ${esc(a.when || a.day || "")} ${esc(a.time || "")} · ${esc(a.place || "")}</p>`).join("") : "<p class=\"muted\">مفيش مواعيد مسجلة.</p>"}</article></div></section>`; }
 function showApptForm(a = null) { const today = new Date(); const iso = today.toISOString().slice(0, 10); const parsedTime = String(a?.time || "").match(/(\d{1,2})[:٫](\d{2})/); let hh = parsedTime ? +parsedTime[1] : today.getHours(); if (/م|مساء/.test(a?.time || "") && hh < 12) hh += 12; const t24 = a?.time24 || `${String(hh).padStart(2, "0")}:${parsedTime ? parsedTime[2] : String(today.getMinutes()).padStart(2, "0")}`; const dateValue = a?.date || iso; $("#apptform").innerHTML = `<article class="card appt-form-card"><form id="af" novalidate><label>الموعد<input name="title" value="${esc(a?.title || "")}" placeholder="دكتور القلب"></label><div class="form-row"><label>التاريخ<input name="date" type="date" value="${esc(dateValue)}"></label><label>الوقت<input name="time" type="time" value="${esc(t24)}"></label></div><label>المكان<input name="place" value="${esc(a?.place || "")}" placeholder="المكان"></label><button class="btn primary">${a ? "حفظ التعديل" : "حفظ الموعد"}</button></form></article>`; $("#af").onsubmit = e => { e.preventDefault(); const d = new FormData(e.target); const title = String(d.get("title") || "").trim(), date = String(d.get("date") || ""), time = String(d.get("time") || ""); if (!title || !date || !time) { toast("من فضلك املا اسم الموعد والتاريخ والوقت"); return; } const dt = new Date(`${date}T${time}:00`); const item = { ...(a || {}), id: a?.id || Date.now(), title, date, time24: time, when: dt.toLocaleDateString("ar-EG", { weekday: "long", day: "numeric", month: "long" }), day: dt.toLocaleDateString("ar-EG", { weekday: "long" }), time: dt.toLocaleTimeString("ar-EG", { hour: "numeric", minute: "2-digit" }), place: String(d.get("place") || "").trim() || "المكان", status: dt < new Date() ? "منتهي" : "القادم" }; if (a) S.appts = S.appts.map(x => x.id == a.id ? item : x); else S.appts.push(item); save(); render(); toast(a ? "اتحفظ تعديل الموعد" : "اتحفظ الموعد"); }; $("#apptform").scrollIntoView({ behavior: "smooth" }); }
@@ -1693,6 +1735,12 @@ function bind() {
     editId = null;
     doseTimes = null;
     medDraft = null;
+    if (S.role === "son" && S.linkCodeSon && S.linkedSnapshot) {
+      const entry = snapshotMed(m);
+      const idx = (S.linkedSnapshot.meds || []).findIndex(x => String(x.id) === String(entry.id) || (x.name === entry.name && x.dose === entry.dose));
+      S.linkedSnapshot.meds = S.linkedSnapshot.meds || [];
+      if (idx >= 0) S.linkedSnapshot.meds[idx] = entry; else S.linkedSnapshot.meds.push(entry);
+    }
     save();
     await ensureNotifyPermission();
     updateTodayAdherence();

@@ -42,10 +42,19 @@ export default async function handler(req, res) {
       if (!rows[0].joined_at) await q("UPDATE family_links SET joined_at = ? WHERE code_hash = ?", [now, hash(code)]);
       return res.status(200).json({ ok: true, snapshot: cleanSnapshot(JSON.parse(rows[0].snapshot)) });
     }
-    if (b.action === "update" || b.action === "revoke") {
-      const rows = await q("SELECT owner_hash FROM family_links WHERE code_hash = ?", [hash(code)]);
-      if (!rows[0] || rows[0].owner_hash !== hash(b.ownerToken || "")) return res.status(403).json({ ok: false });
+    if (b.action === "son-update") {
+      const rl = rateLimit(`link-son-update:${ip}`, 30, 15 * 60e3);
+      if (!rl.ok) { res.setHeader("Retry-After", rl.retryAfter); return res.status(429).json({ ok: false }); }
+      const rows = await q("SELECT expires_at, joined_at FROM family_links WHERE code_hash = ?", [hash(code)]);
+      if (!rows[0] || !rows[0].joined_at || Number(rows[0].expires_at) < now) return res.status(403).json({ ok: false });
+      await q("UPDATE family_links SET snapshot = ?, updated_at = ? WHERE code_hash = ?", [JSON.stringify(cleanSnapshot(b.snapshot)), now, hash(code)]);
+      return res.status(200).json({ ok: true });
+    }
+    if (b.action === "update" || b.action === "revoke" || b.action === "owner-fetch") {
+      const rows = await q("SELECT owner_hash, snapshot, expires_at FROM family_links WHERE code_hash = ?", [hash(code)]);
+      if (!rows[0] || rows[0].owner_hash !== hash(b.ownerToken || "") || Number(rows[0].expires_at) < now) return res.status(403).json({ ok: false });
       if (b.action === "revoke") await q("DELETE FROM family_links WHERE code_hash = ?", [hash(code)]);
+      else if (b.action === "owner-fetch") return res.status(200).json({ ok: true, snapshot: cleanSnapshot(JSON.parse(rows[0].snapshot)) });
       else await q("UPDATE family_links SET snapshot = ?, updated_at = ? WHERE code_hash = ?", [JSON.stringify(cleanSnapshot(b.snapshot)), now, hash(code)]);
       return res.status(200).json({ ok: true });
     }

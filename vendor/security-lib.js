@@ -29,15 +29,18 @@ export function cleanSnapshot(v) {
     name: text(p.name, 80) || "والدك",
     weekly: Array.isArray(p.weekly) ? p.weekly.slice(0, 7).map(n => Math.max(0, Math.min(100, Math.round(Number(n) || 0)))) : [],
     meds: Array.isArray(p.meds) ? p.meds.slice(0, 30).map(m => ({
-      name: text(m?.name, 80), dose: text(m?.dose, 80), type: text(m?.type, 24),
+      id: text(m?.id, 40), name: text(m?.name, 80), dose: text(m?.dose, 80), type: text(m?.type, 24),
+      repeat: text(m?.repeat, 40), alert: text(m?.alert, 40),
       qty: Math.max(0, Math.min(10000, Math.round(Number(m?.qty) || 0))),
       times: Array.isArray(m?.times) ? m.times.slice(0, 8).map(t => text(t, 24)) : [],
+      rawTimes: Array.isArray(m?.rawTimes) ? m.rawTimes.slice(0, 8).map(t => ({ id: text(t?.id, 60), time: /^\d{2}:\d{2}$/.test(String(t?.time || "")) ? String(t.time) : "09:00", period: text(t?.period, 20) || "صباحًا" })) : [],
+      takenTimes: m?.takenTimes && typeof m.takenTimes === "object" ? Object.fromEntries(Object.entries(m.takenTimes).slice(0, 40).map(([k, v]) => [text(k, 80), Boolean(v)])) : {},
       takenToday: Math.max(0, Math.min(8, Math.round(Number(m?.takenToday) || 0))),
       totalToday: Math.max(0, Math.min(8, Math.round(Number(m?.totalToday) || 0)))
     })).filter(m => m.name) : [],
     appts: Array.isArray(p.appts) ? p.appts.slice(0, 30).map(a => ({
-      title: text(a?.title, 100), when: text(a?.when, 80), day: text(a?.day, 40),
-      time: text(a?.time, 40), place: text(a?.place, 100), date: text(a?.date, 20), status: text(a?.status, 40)
+      id: text(a?.id, 40), title: text(a?.title, 100), when: text(a?.when, 80), day: text(a?.day, 40),
+      time: text(a?.time, 40), time24: /^\d{2}:\d{2}$/.test(String(a?.time24 || "")) ? String(a.time24) : "", place: text(a?.place, 100), date: text(a?.date, 20), status: text(a?.status, 40)
     })).filter(a => a.title) : [],
     updatedAt: Date.now()
   };
