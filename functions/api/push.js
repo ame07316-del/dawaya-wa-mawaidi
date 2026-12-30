@@ -1,5 +1,6 @@
 import { rateLimit, clientIp, originOk, cleanSchedule, sha256, randomSecret, secretMatches, allowedPushEndpoint } from "../../vendor/security-lib.js";
 // واجهة الإشعارات في Cloudflare Pages (Firebase FCM + Web Push).
+import { readSession } from "./auth/google.js";
 import { ensurePushTables, getVapidKeys, dispatchDue, ackDose } from "../../vendor/push-lib.js";
 import { ensureFcmTables, getFirebasePublicConfig, parseServiceAccount, dispatchFcmDue, ackFcmDose } from "../../vendor/fcm-lib.js";
 
@@ -41,7 +42,7 @@ export async function onRequestPost({ request, env }) {
       return json({ error: "رمز الجهاز (Device Token) غير صالح" }, 400);
     }
     const tz = String(body.tz || "UTC").slice(0, 64);
-    const userId = ""; // لا نثق في userId من العميل؛ الملكية بسر اشتراك خادمي
+    const userId = (await readSession(request.headers.get("cookie") || "", env.SESSION_SECRET))?.sub || "";
     const schedule = cleanSchedule(body.schedule);
     const scheduleJson = JSON.stringify(schedule);
 
@@ -99,7 +100,7 @@ export async function onRequestPost({ request, env }) {
     const p256dh = String(sub.keys?.p256dh || "").trim();
     const auth = String(sub.keys?.auth || "").trim();
     const tz = String(body.tz || "UTC").slice(0, 64);
-    const userId = ""; // لا نثق في userId من العميل؛ الملكية بسر اشتراك خادمي
+    const userId = (await readSession(request.headers.get("cookie") || "", env.SESSION_SECRET))?.sub || "";
     const schedule = cleanSchedule(body.schedule);
     const scheduleJson = JSON.stringify(schedule);
 
