@@ -1,3 +1,4 @@
+function isAllowedPushEndpoint(v){try{const u=new URL(v);return u.protocol==="https:"&&/(^|\.)(googleapis\.com|push\.services\.mozilla\.com|notify\.windows\.com|push\.apple\.com)$/.test(u.hostname)}catch{return false}}
 // واجهة الإشعارات في Vercel (Firebase FCM + Web Push) — تتصل بقاعدة بيانات Cloudflare D1 عبر HTTP API.
 import { ensurePushTables, getVapidKeys, dispatchDue, ackDose } from "../vendor/push-lib.js";
 import { ensureFcmTables, getFirebasePublicConfig, parseServiceAccount, dispatchFcmDue, ackFcmDose } from "../vendor/fcm-lib.js";
@@ -139,7 +140,7 @@ export default async function handler(req, res) {
   if (action === "subscribe" || action === "sync") {
     const sub = body.subscription || {};
     const endpoint = String(sub.endpoint || body.endpoint || "").trim();
-    if (!endpoint || !endpoint.startsWith("https://")) {
+    if (!endpoint || !isAllowedPushEndpoint(endpoint)) {
       return res.status(400).json({ error: "رابط الاشتراك غير صالح" });
     }
     const p256dh = String(sub.keys?.p256dh || "").trim();
@@ -194,7 +195,7 @@ export default async function handler(req, res) {
   if (action === "dispatch") {
     const secret = process.env.PUSH_CRON_SECRET;
     if (!secret) {
-      return res.status(503).json({ error: "PUSH_CRON_SECRET غير مضبوط في Vercel" });
+      return res.status(503).json({ error: "الخدمة غير متاحة مؤقتًا" });
     }
     const authHeader = req.headers.authorization || "";
     const bearer = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
