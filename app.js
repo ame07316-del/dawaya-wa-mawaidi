@@ -349,6 +349,10 @@ function buildPushSchedule() {
 }
 
 const FCM_TOKEN_KEY = "dawaya_fcm_token";
+const PUSH_SECRET_KEY = "dawaya_push_device_secret";
+const FCM_SECRET_KEY = "dawaya_fcm_device_secret";
+const getDeviceSecret = k => { try { return localStorage.getItem(k) || ""; } catch { return ""; } };
+const setDeviceSecret = (k, v) => { try { if (v) localStorage.setItem(k, v); } catch {} };
 let fcmMessagingInstance = null;
 
 function getStoredFcmToken() {
@@ -414,11 +418,13 @@ async function subscribeFcm(force = false) {
       body: JSON.stringify({
         action: "fcm_subscribe",
         token,
+        deviceSecret: getDeviceSecret(FCM_SECRET_KEY),
         tz,
         userId: googleUser?.id || "",
         schedule: buildPushSchedule()
       })
     });
+    const data = await res.json().catch(() => ({})); setDeviceSecret(FCM_SECRET_KEY, data.deviceSecret);
     return res.ok;
   } catch {
     return false;
@@ -438,11 +444,14 @@ async function syncFcmToken(existingToken = null) {
       body: JSON.stringify({
         action: "fcm_sync",
         token,
+        deviceSecret: getDeviceSecret(FCM_SECRET_KEY),
         tz,
         userId: googleUser?.id || "",
         schedule: buildPushSchedule()
       })
     });
+    if (res.status === 403) return await subscribeFcm(true);
+    const data = await res.json().catch(() => ({})); setDeviceSecret(FCM_SECRET_KEY, data.deviceSecret);
     return res.ok;
   } catch {
     return false;
@@ -506,11 +515,13 @@ async function subscribePush(force = false) {
       body: JSON.stringify({
         action: "subscribe",
         subscription: sub.toJSON(),
+        deviceSecret: getDeviceSecret(PUSH_SECRET_KEY),
         tz,
         userId: googleUser?.id || "",
         schedule: buildPushSchedule()
       })
     });
+    const data = await res.json().catch(() => ({})); setDeviceSecret(PUSH_SECRET_KEY, data.deviceSecret);
     return res.ok;
   } catch {
     return false;
@@ -533,11 +544,15 @@ async function syncPushSubscription(existingSub = null) {
       body: JSON.stringify({
         action: "sync",
         endpoint: sub.endpoint,
+        subscription: sub.toJSON(),
+        deviceSecret: getDeviceSecret(PUSH_SECRET_KEY),
         tz,
         userId: googleUser?.id || "",
         schedule: buildPushSchedule()
       })
     });
+    if (res.status === 403) return await subscribePush(true);
+    const data = await res.json().catch(() => ({})); setDeviceSecret(PUSH_SECRET_KEY, data.deviceSecret);
     return res.ok;
   } catch {
     return false;
@@ -554,7 +569,7 @@ async function unsubscribePush() {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "unsubscribe", endpoint: sub.endpoint })
+      body: JSON.stringify({ action: "unsubscribe", endpoint: sub.endpoint, deviceSecret: getDeviceSecret(PUSH_SECRET_KEY) })
     });
     await sub.unsubscribe();
   } catch { /* ignore */ }
@@ -584,7 +599,7 @@ async function ackPushDose(medId, slot) {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "fcm_ack", token: fcmToken, key })
+      body: JSON.stringify({ action: "fcm_ack", token: fcmToken, key, deviceSecret: getDeviceSecret(FCM_SECRET_KEY) })
     }).catch(() => {});
   }
   try {
@@ -595,7 +610,7 @@ async function ackPushDose(medId, slot) {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "ack", endpoint: sub.endpoint, key })
+      body: JSON.stringify({ action: "ack", endpoint: sub.endpoint, key, deviceSecret: getDeviceSecret(PUSH_SECRET_KEY) })
     });
   } catch { /* تجاهل أخطاء التأكيد — الواجهة بتشتغل عادي */ }
 }

@@ -1,6 +1,6 @@
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-const SESSION_SECONDS = 30 * 24 * 60 * 60;
+const SESSION_SECONDS = 7 * 24 * 60 * 60;
 
 const b64 = value => Uint8Array.from(atob(value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - value.length % 4) % 4)), c => c.charCodeAt(0));
 const json = value => JSON.parse(decoder.decode(b64(value)));
@@ -75,29 +75,30 @@ async function ensure(db) {
 }
 
 export async function onRequestPost({ request, env }) {
-  if (!env.GOOGLE_CLIENT_ID) return Response.json({ error: "GOOGLE_CLIENT_ID غير مضبوط" }, { status: 503 });
-  if (!env.DB) return Response.json({ error: "قاعدة D1 غير مربوطة" }, { status: 503 });
+  if (!env.GOOGLE_CLIENT_ID || !env.SESSION_SECRET) return Response.json({ error: "الخدمة غير متاحة مؤقتًا" }, { status: 503 });
+  if (!env.DB) return Response.json({ error: "الخدمة غير متاحة مؤقتًا" }, { status: 503 });
   let body;
   try { body = await request.json(); } catch { return Response.json({ error: "طلب غير صالح" }, { status: 400 }); }
-  const { credential, role = "elder" } = body || {};
+  const { credential } = body || {};
   if (!credential) return Response.json({ error: "credential" }, { status: 400 });
-  if (!["elder", "son"].includes(role)) return Response.json({ error: "نوع حساب غير صحيح" }, { status: 400 });
-
+  
   let payload;
   try { payload = await verifyGoogleToken(credential, env.GOOGLE_CLIENT_ID); }
   catch { return Response.json({ error: "تعذر التحقق من حساب Google" }, { status: 401 }); }
   if (payload.email && payload.email_verified !== true && payload.email_verified !== "true") return Response.json({ error: "بريد Google غير مؤكد" }, { status: 401 });
 
   const id = "google:" + payload.sub;
-  const user = { id, name: payload.name || payload.email || "مستخدم Google", email: payload.email || "", picture: payload.picture || "", role };
+  const user = { id, name: payload.name || payload.email || "مستخدم Google", email: payload.email || "", picture: payload.picture || "", role: "elder" };
   try {
     await ensure(env.DB);
     await env.DB.prepare(`INSERT INTO users(id,name,role,google_sub,email,picture) VALUES(?,?,?,?,?,?)
-      ON CONFLICT(id) DO UPDATE SET name=excluded.name,role=excluded.role,email=excluded.email,picture=excluded.picture`)
-      .bind(id, user.name, role, payload.sub, payload.email || null, payload.picture || null).run();
+      ON CONFLICT(id) DO UPDATE SET name=excluded.name,email=excluded.email,picture=excluded.picture`)
+      .bind(id, user.name, "elder", payload.sub, payload.email || null, payload.picture || null).run();
+    const existing = await env.DB.prepare("SELECT role FROM users WHERE id = ?").bind(id).first();
+    if (["elder", "son"].includes(existing?.role)) user.role = existing.role;
   } catch { return Response.json({ error: "تعذر حفظ حساب Google" }, { status: 500 }); }
 
   const headers = { "content-type": "application/json", "cache-control": "no-store" };
-  if (env.SESSION_SECRET) headers["set-cookie"] = await createSessionCookie({ sub: id, name: user.name, email: user.email, picture: user.picture, role }, env.SESSION_SECRET);
+  headers["set-cookie"] = await createSessionCookie({ sub: id, name: user.name, email: user.email, picture: user.picture, role: user.role }, env.SESSION_SECRET);
   return new Response(JSON.stringify({ user }), { headers });
 }

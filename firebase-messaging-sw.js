@@ -23,7 +23,7 @@ importScripts("https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-com
       const data = payload?.data || {};
       const title = notif.title || data.title || "دوايا ومواعيدي";
       const body = notif.body || data.body || "حان وقت جرعتك";
-      const url = data.url || "/";
+      const url = data.url?.startsWith("/") && !data.url.startsWith("//") ? data.url : "/";
 
       return self.registration.showNotification(title, {
         body,
@@ -45,7 +45,7 @@ importScripts("https://www.gstatic.com/firebasejs/10.14.1/firebase-messaging-com
 
 self.addEventListener("notificationclick", e => {
   e.notification.close();
-  const targetUrl = e.notification.data?.url || "/";
+  const rawUrl = e.notification.data?.url || "/"; const targetUrl = rawUrl.startsWith("/") && !rawUrl.startsWith("//") ? rawUrl : "/";
   e.waitUntil(
     clients.matchAll({ type: "window", includeUncontrolled: true }).then(list => {
       for (const c of list) {

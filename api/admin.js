@@ -1,3 +1,4 @@
+import { rateLimit, clientIp, originOk } from "../vendor/security-lib.js";
 // Admin access for Vercel. ADMIN_TOKEN must be set as an Environment Variable.
 // The token is never returned to the browser; a signed, HttpOnly session cookie is used instead.
 const encoder = new TextEncoder();
@@ -43,7 +44,7 @@ async function tokenMatches(provided, expected) {
   ]);
   return equalBytes(new Uint8Array(providedSignature), new Uint8Array(expectedSignature));
 }
-async function createSession(secret) {
+async function createSession(sessionSecret) {
   const payload = toB64u(JSON.stringify({ sub: "admin", role: "admin", exp: Date.now() + SESSION_SECONDS * 1000 }));
   return `${payload}.${await sign(payload, secret)}`;
 }
@@ -76,9 +77,13 @@ export default async function handler(req, res) {
     }
 
     const secret = process.env.ADMIN_TOKEN;
-    if (!secret) return send(res, 503, { error: "ADMIN_TOKEN غير مضبوط في Vercel" });
+    const sessionSecret = process.env.ADMIN_SESSION_SECRET || process.env.SESSION_SECRET || (secret ? `${secret}|admin-session-v1` : "");
+    if (!secret) return send(res, 503, { error: "الخدمة غير متاحة مؤقتًا" });
 
     if (req.method === "POST") {
+      if (!originOk(`https://${req.headers.host}${req.url}`, req.headers.origin)) return send(res, 403, { error: "طلب غير مسموح" });
+      const rl = rateLimit(`admin:${clientIp(req.headers)}`, 5, 15 * 60e3);
+      if (!rl.ok) { res.setHeader("Retry-After", rl.retryAfter); return send(res, 429, { error: "محاولات كتير، جرّب بعد شوية" }); }
       let body = req.body || {};
       if (typeof body === "string") {
         try { body = JSON.parse(body); } catch { return send(res, 400, { error: "طلب غير صالح" }); }
@@ -86,12 +91,12 @@ export default async function handler(req, res) {
       const token = String(body.token || "");
       if (!token) return send(res, 400, { error: "رمز الأدمن مطلوب" });
       if (!(await tokenMatches(token, secret))) return send(res, 401, { error: "رمز الأدمن غير صحيح" });
-      res.setHeader("Set-Cookie", adminCookie(await createSession(secret)));
+      res.setHeader("Set-Cookie", adminCookie(await createSession(sessionSecret)));
       return send(res, 200, { ok: true, authenticated: true });
     }
 
     if (req.method === "GET") {
-      const session = await readSession(req.headers.cookie || "", secret);
+      const session = await readSession(req.headers.cookie || "", sessionSecret);
       if (!session) return send(res, 401, { error: "جلسة الأدمن غير صالحة" });
       return send(res, 200, { authenticated: true });
     }

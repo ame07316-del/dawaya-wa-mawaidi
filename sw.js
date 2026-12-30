@@ -1,4 +1,4 @@
-const C = "dawaya-v10";
+const C = "dawaya-v11";
 const F = ["./", "index.html", "styles.css", "app.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
 
 addEventListener("install", e => {
@@ -48,7 +48,7 @@ addEventListener("push", e => {
     vibrate: [500, 200, 500],
     dir: "rtl",
     lang: "ar",
-    data: { url: data.url || "/" }
+    data: { url: data.url?.startsWith("/") && !data.url.startsWith("//") ? data.url : "/" }
   };
   e.waitUntil(self.registration.showNotification(title, options));
 });
@@ -56,7 +56,7 @@ addEventListener("push", e => {
 // لما المستخدم يدوس على التنبيه، نفتح التطبيق (أو نركز الصفحة اللي مفتوحة).
 addEventListener("notificationclick", e => {
   e.notification.close();
-  const targetUrl = e.notification.data?.url || "/";
+  const rawUrl = e.notification.data?.url || "/"; const targetUrl = rawUrl.startsWith("/") && !rawUrl.startsWith("//") ? rawUrl : "/";
   e.waitUntil(
     clients.matchAll({ type: "window", includeUncontrolled: true }).then(list => {
       for (const c of list) { if ("focus" in c) return c.focus(); }

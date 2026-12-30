@@ -1,6 +1,6 @@
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
-const SESSION_SECONDS = 30 * 24 * 60 * 60;
+const SESSION_SECONDS = 7 * 24 * 60 * 60;
 
 function toB64u(value) {
   const bytes = typeof value === "string" ? encoder.encode(value) : new Uint8Array(value);
@@ -51,12 +51,11 @@ export async function readSession(cookieHeader = "", secret) {
 export default async function handler(req, res) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "POST") return res.status(405).json({ error: "method" });
-  if (!process.env.GOOGLE_CLIENT_ID) return res.status(503).json({ error: "GOOGLE_CLIENT_ID غير مضبوط" });
+  if (!process.env.GOOGLE_CLIENT_ID || !process.env.SESSION_SECRET) return res.status(503).json({ error: "الخدمة غير متاحة مؤقتًا" });
   try {
-    const { credential, role = "elder" } = req.body || {};
+    const { credential } = req.body || {}; const role = "elder";
     if (!credential) return res.status(400).json({ error: "credential" });
-    if (!["elder", "son"].includes(role)) return res.status(400).json({ error: "نوع حساب غير صحيح" });
-
+    
     const r = await fetch("https://oauth2.googleapis.com/tokeninfo?id_token=" + encodeURIComponent(credential));
     const j = await r.json();
     const validIss = ["accounts.google.com", "https://accounts.google.com"].includes(j.iss);
@@ -75,9 +74,7 @@ export default async function handler(req, res) {
       picture: j.picture || "",
       role
     };
-    if (process.env.SESSION_SECRET) {
-      res.setHeader("Set-Cookie", await createSessionCookie({ sub: user.id, name: user.name, email: user.email, picture: user.picture, role: user.role }, process.env.SESSION_SECRET));
-    }
+res.setHeader("Set-Cookie", await createSessionCookie({ sub: user.id, name: user.name, email: user.email, picture: user.picture, role: user.role }, process.env.SESSION_SECRET));
     return res.status(200).json({ user });
   } catch {
     return res.status(500).json({ error: "server" });

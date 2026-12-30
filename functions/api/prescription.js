@@ -1,3 +1,4 @@
+import { rateLimit, clientIp, originOk, cleanMedications } from "../../vendor/security-lib.js";
 // وسيط قراءة الروشتة على Cloudflare: المفتاح من Secrets فقط، ولا يوضع في كود المتصفح.
 // أخطاء Gemini تُصنّف بأكواد آمنة فقط، دون نص المزود الخام أو أي جزء من المفتاح.
 const MODELS = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"];
@@ -15,8 +16,11 @@ function classifyProviderError(status, body) {
   return { code: "PROVIDER_UNAVAILABLE", http: 502, message: "خدمة قراءة الروشتة مش متاحة دلوقتي، جرّب تاني" };
 }
 export async function onRequestPost({ request, env }) {
+  if (!originOk(request.url, request.headers.get("origin"))) return Response.json({ error: "طلب غير مسموح", code: "ORIGIN" }, { status: 403 });
+  const rl = rateLimit(`prescription:${clientIp(request.headers)}`, 6, 3600e3);
+  if (!rl.ok) return Response.json({ error: "محاولات كتير، جرّب بعد شوية", code: "RATE_LIMIT" }, { status: 429, headers: { "Retry-After": String(rl.retryAfter) } });
   const key = env.GOOGLE_AI_API_KEY || env.GEMINI_API_KEY || "";
-  if (!key) return Response.json({ error: "خدمة قراءة الروشتة غير مضبوطة", code: "KEY_NOT_CONFIGURED" }, { status: 503 });
+  if (!key) return Response.json({ error: "الخدمة غير متاحة مؤقتًا", code: "KEY_NOT_CONFIGURED" }, { status: 503 });
   let body;
   try { body = await request.json(); } catch { return Response.json({ error: "طلب غير صالح", code: "INVALID_REQUEST" }, { status: 400 }); }
   const image = String(body.image || "");
@@ -42,7 +46,7 @@ export async function onRequestPost({ request, env }) {
       }
       const text = j.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || "{}";
       const out = JSON.parse(text);
-      const medications = Array.isArray(out.medications) ? out.medications.slice(0, 30) : [];
+      const medications = cleanMedications(out.medications);
       return Response.json({ medications });
     } catch {
       lastError = { code: "PROVIDER_UNAVAILABLE", http: 502, message: "خدمة قراءة الروشتة مش متاحة دلوقتي، جرّب تاني" };

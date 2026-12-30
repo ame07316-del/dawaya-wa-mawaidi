@@ -1,3 +1,4 @@
+import { rateLimit, clientIp, originOk } from "../vendor/security-lib.js";
 // صوت مصري طبيعي عبر Gemini TTS (الطبقة المجانية) بنفس مفتاح الخادم، مع رجوع آمن لصوت الجهاز في الواجهة عند الفشل.
 const MODELS = ["gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview"];
 function key() { return process.env.GOOGLE_AI_API_KEY || process.env.GEMINI_API_KEY || ""; }
@@ -11,6 +12,9 @@ function wavFromPcm(pcm, sampleRate = 24000) {
 }
 export default async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "method" });
+  if (!originOk(`https://${req.headers.host}${req.url}`, req.headers.origin)) return res.status(403).json({ error: "forbidden" });
+  const rl = rateLimit(`voice:${clientIp(req.headers)}`, 30, 3600e3);
+  if (!rl.ok) { res.setHeader("Retry-After", rl.retryAfter); return res.status(429).json({ error: "rate_limit" }); }
   if (!key()) return res.status(503).json({ error: "voice_not_configured" });
   const text = String(req.body?.text || "").trim().slice(0, 300);
   if (!text) return res.status(400).json({ error: "text_required" });

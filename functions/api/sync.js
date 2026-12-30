@@ -1,3 +1,4 @@
+import { rateLimit, clientIp, originOk, text } from "../../vendor/security-lib.js";
 // واجهة مزامنة اختيارية لجدول الالتزام والتنبيهات والروابط في Cloudflare D1
 const fromB64uBytes = s => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - s.length % 4) % 4)), c => c.charCodeAt(0));
 const fromB64u = s => JSON.parse(new TextDecoder().decode(fromB64uBytes(s)));
@@ -22,7 +23,7 @@ async function verifySession(request, secret) {
 }
 
 export async function onRequestGet({ request, env }) {
-  if (!env.DB) return Response.json({ error: "قاعدة D1 غير مربوطة" }, { status: 503 });
+  if (!env.DB) return Response.json({ error: "الخدمة غير متاحة مؤقتًا" }, { status: 503 });
   const session = await verifySession(request, env.SESSION_SECRET);
   if (!session) return Response.json({ error: "غير مصرح" }, { status: 401 });
 
@@ -41,7 +42,10 @@ export async function onRequestGet({ request, env }) {
 }
 
 export async function onRequestPost({ request, env }) {
-  if (!env.DB) return Response.json({ error: "قاعدة D1 غير مربوطة" }, { status: 503 });
+  if (!originOk(request.url, request.headers.get("origin"))) return Response.json({ error: "طلب غير مسموح" }, { status: 403 });
+  const rl = rateLimit(`sync:${clientIp(request.headers)}`, 60, 3600e3);
+  if (!rl.ok) return Response.json({ error: "محاولات كتير" }, { status: 429 });
+  if (!env.DB) return Response.json({ error: "الخدمة غير متاحة مؤقتًا" }, { status: 503 });
   const session = await verifySession(request, env.SESSION_SECRET);
   if (!session) return Response.json({ error: "غير مصرح" }, { status: 401 });
 
@@ -56,12 +60,12 @@ export async function onRequestPost({ request, env }) {
     const day = String(body.day || new Date().toISOString().slice(0, 10));
     const taken = body.taken ? 1 : 0;
     await env.DB.prepare("INSERT INTO adherence(id, elder_id, medication_id, day, taken) VALUES(?, ?, ?, ?, ?)")
-      .bind(id, elderId, body.medication_id ? String(body.medication_id) : null, day, taken).run();
+      .bind(id, elderId, body.medication_id ? text(body.medication_id, 128) : null, day, taken).run();
     return Response.json({ ok: true, id });
   }
 
   if (type === "notification") {
-    const message = String(body.message || "").trim();
+    const message = text(body.message, 500);
     if (!message) return Response.json({ error: "الرسالة فارغة" }, { status: 400 });
     await env.DB.prepare("INSERT INTO notifications(id, elder_id, message) VALUES(?, ?, ?)")
       .bind(id, elderId, message).run();
@@ -69,7 +73,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   if (type === "link") {
-    const sonId = String(body.son_id || "").trim();
+    const sonId = text(body.son_id, 128);
     if (!sonId) return Response.json({ error: "son_id مطلوب" }, { status: 400 });
     await env.DB.prepare("INSERT INTO links(id, elder_id, son_id, approved) VALUES(?, ?, ?, 0)")
       .bind(id, elderId, sonId).run();

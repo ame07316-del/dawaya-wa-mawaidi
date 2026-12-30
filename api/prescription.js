@@ -1,3 +1,4 @@
+import { rateLimit, clientIp, originOk, cleanMedications } from "../vendor/security-lib.js";
 // وسيط قراءة الروشتة على Vercel: المفتاح من متغيرات البيئة فقط، ولا يوضع في كود المتصفح.
 // أخطاء Gemini تُصنّف بأكواد آمنة فقط، دون نص المزود الخام أو أي جزء من المفتاح.
 const MODELS = ["gemini-3.1-flash-lite", "gemini-3.5-flash-lite"];
@@ -22,15 +23,11 @@ export function classifyProviderError(status, body) {
 }
 
 export default async function handler(req, res) {
-  if (req.method === "GET") {
-    // فحص صحي آمن: وجود المفتاح واسم المتغير فقط، دون أي جزء من القيمة.
-    return res.status(200).json({
-      keyConfigured: Boolean(key()),
-      keyName: process.env.GOOGLE_AI_API_KEY ? "GOOGLE_AI_API_KEY" : process.env.GEMINI_API_KEY ? "GEMINI_API_KEY" : null
-    });
-  }
   if (req.method !== "POST") return res.status(405).json({ error: "method", code: "METHOD_NOT_ALLOWED" });
-  if (!key()) return res.status(503).json({ error: "خدمة قراءة الروشتة غير مضبوطة", code: "KEY_NOT_CONFIGURED" });
+  if (!originOk(`https://${req.headers.host}${req.url}`, req.headers.origin)) return res.status(403).json({ error: "طلب غير مسموح", code: "ORIGIN" });
+  const rl = rateLimit(`prescription:${clientIp(req.headers)}`, 6, 3600e3);
+  if (!rl.ok) { res.setHeader("Retry-After", rl.retryAfter); return res.status(429).json({ error: "محاولات كتير، جرّب بعد شوية", code: "RATE_LIMIT" }); }
+  if (!key()) return res.status(503).json({ error: "الخدمة غير متاحة مؤقتًا", code: "KEY_NOT_CONFIGURED" });
 
   const image = String(req.body?.image || "");
   const m = image.match(/^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/);
@@ -57,7 +54,7 @@ export default async function handler(req, res) {
       }
       const text = j.candidates?.[0]?.content?.parts?.map(p => p.text || "").join("") || "{}";
       const out = JSON.parse(text);
-      const medications = Array.isArray(out.medications) ? out.medications.slice(0, 30) : [];
+      const medications = cleanMedications(out.medications);
       return res.status(200).json({ medications });
     } catch {
       lastError = { code: "PROVIDER_UNAVAILABLE", http: 502, message: "خدمة قراءة الروشتة مش متاحة دلوقتي، جرّب تاني" };

@@ -1,3 +1,4 @@
+import { rateLimit, clientIp, originOk } from "../../vendor/security-lib.js";
 // Admin access for Cloudflare Pages. Set ADMIN_TOKEN as a secret, never in source code.
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -42,7 +43,7 @@ async function tokenMatches(provided, expected) {
   ]);
   return equalBytes(new Uint8Array(providedSignature), new Uint8Array(expectedSignature));
 }
-async function createSession(secret) {
+async function createSession(sessionSecret) {
   const payload = toB64u(JSON.stringify({ sub: "admin", role: "admin", exp: Date.now() + SESSION_SECONDS * 1000 }));
   return `${payload}.${await sign(payload, secret)}`;
 }
@@ -76,20 +77,24 @@ async function handle(request, env, method) {
     }
 
     const secret = env.ADMIN_TOKEN;
-    if (!secret) return json({ error: "ADMIN_TOKEN غير مضبوط في الخادم" }, 503, headers);
+    const sessionSecret = env.ADMIN_SESSION_SECRET || env.SESSION_SECRET || (secret ? `${secret}|admin-session-v1` : "");
+    if (!secret) return json({ error: "الخدمة غير متاحة مؤقتًا" }, 503, headers);
 
     if (method === "POST") {
+      if (!originOk(request.url, request.headers.get("origin"))) return json({ error: "طلب غير مسموح" }, 403, headers);
+      const rl = rateLimit(`admin:${clientIp(request.headers)}`, 5, 15 * 60e3);
+      if (!rl.ok) { headers.set("Retry-After", String(rl.retryAfter)); return json({ error: "محاولات كتير، جرّب بعد شوية" }, 429, headers); }
       let body;
       try { body = await request.json(); } catch { return json({ error: "طلب غير صالح" }, 400, headers); }
       const token = String(body?.token || "");
       if (!token) return json({ error: "رمز الأدمن مطلوب" }, 400, headers);
       if (!(await tokenMatches(token, secret))) return json({ error: "رمز الأدمن غير صحيح" }, 401, headers);
-      headers.set("Set-Cookie", adminCookie(await createSession(secret)));
+      headers.set("Set-Cookie", adminCookie(await createSession(sessionSecret)));
       return json({ ok: true, authenticated: true }, 200, headers);
     }
 
     if (method === "GET") {
-      const session = await readSession(request.headers.get("cookie") || "", secret);
+      const session = await readSession(request.headers.get("cookie") || "", sessionSecret);
       if (!session) return json({ error: "جلسة الأدمن غير صالحة" }, 401, headers);
       return json({ authenticated: true }, 200, headers);
     }

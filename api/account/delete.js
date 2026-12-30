@@ -15,7 +15,7 @@ export default async function handler(req, res) {
   if (!credential && !cookie) return res.status(401).json({ error: "تحقق من حساب Google أولًا" });
 
   const endpoint = process.env.ACCOUNT_DELETE_URL;
-  if (!endpoint) return res.status(503).json({ error: "ACCOUNT_DELETE_URL غير مضبوط في Vercel" });
+  if (!endpoint) return res.status(503).json({ error: "الخدمة غير متاحة مؤقتًا" });
 
   try {
     const upstream = await fetch(endpoint, {
